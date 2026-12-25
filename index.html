@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Smart Library 3D — A Beginner's Guide to RAG</title>
+    <meta
+      name="description"
+      content="An interactive 3D English walkthrough explaining Retrieval-Augmented Generation (RAG) for beginners."
+    />
+  </head>
+  <body>
+    <a class="skip-link" href="#walkthrough-panel">Skip to walkthrough</a>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">RAG</span>
+          <div>
+            <h1>Smart Library 3D</h1>
+            <p>Retrieval-Augmented Generation, explained plainly</p>
+          </div>
+        </div>
+        <span class="demo-badge">Illustrative demo</span>
+      </header>
+      <main id="workspace" class="workspace">
+        <aside id="walkthrough-panel" class="walkthrough-panel" aria-label="RAG walkthrough">
+          <nav id="stage-nav" class="stage-nav" aria-label="Choose a stage"></nav>
+          <div id="scenario-pills" class="scenario-pills" aria-label="Choose a scenario"></div>
+          <div class="stage-meta">
+            <span id="stage-tag" class="stage-tag">Stage 1 of 6</span>
+            <span id="wing-tag" class="wing-tag">Whole Library</span>
+          </div>
+          <h2 id="stage-title">Welcome to the Smart Library</h2>
+          <p id="stage-question" class="stage-question"></p>
+          <div class="scenario-card">
+            <div class="scenario-label">Running example</div>
+            <strong id="scenario-question"></strong>
+            <p id="scenario-stage-note" class="scenario-note"></p>
+            <p id="scenario-answer" class="scenario-answer"></p>
+          </div>
+          <div class="panel-tabs" role="tablist" aria-label="Explanation sections">
+            <button class="tab-btn active" type="button" data-tab="story" role="tab" aria-selected="true">Story</button>
+            <button class="tab-btn" type="button" data-tab="details" role="tab" aria-selected="false">Details</button>
+          </div>
+          <div id="tab-story" class="tab-panel" role="tabpanel">
+            <p id="story-text" class="story-text"></p>
+            <div class="flow-strip" aria-label="Step flow">
+              <div class="flow-node"><span>In</span><strong id="flow-in"></strong></div>
+              <span class="flow-arrow" aria-hidden="true">→</span>
+              <div class="flow-node"><span>What Happens</span><strong id="flow-action"></strong></div>
+              <span class="flow-arrow" aria-hidden="true">→</span>
+              <div class="flow-node"><span>Out</span><strong id="flow-output"></strong></div>
+            </div>
+            <div id="stage-toggles" class="stage-toggles"></div>
+            <p id="toggle-effect" class="toggle-effect"></p>
+          </div>
+          <div id="tab-details" class="tab-panel" role="tabpanel" hidden>
+            <strong class="section-heading">Real RAG terms</strong>
+            <ul id="terms-list" class="terms-list"></ul>
+            <div class="tradeoffs-grid">
+              <div class="tradeoff-box pros">
+                <strong>Why it helps</strong>
+                <ul id="pros-list"></ul>
+              </div>
+              <div class="tradeoff-box cons">
+                <strong>Trade-offs</strong>
+                <ul id="cons-list"></ul>
+              </div>
+            </div>
+            <hr class="details-divider" />
+            <div class="watchout-box">
+              <strong>Watch out</strong>
+              <p id="watchout-text"></p>
+            </div>
+            <div id="quiz" class="quiz-box"></div>
+            <p id="quiz-feedback" class="quiz-feedback" aria-live="polite"></p>
+          </div>
+          <div class="failure-section">
+            <button id="btn-failures" class="failure-button" type="button" aria-expanded="false">Why can it fail?</button>
+            <div id="failure-chips" class="failure-chips" hidden></div>
+            <p id="failure-detail" class="failure-detail" hidden></p>
+          </div>
+          <p class="disclaimer">Illustrative demo — not connected to a live AI or database.</p>
+          <div class="stage-actions">
+            <button id="btn-back" type="button" class="secondary-btn">← Back</button>
+            <button id="btn-restart" type="button" class="ghost-btn">Restart</button>
+            <button id="btn-next" type="button" class="primary-btn">Next →</button>
+          </div>
+        </aside>
+        <section id="scene-viewport" class="scene-viewport" aria-label="Interactive 3D RAG library">
+          <canvas id="library-canvas" aria-label="3D Smart Library scene"></canvas>
+          <div id="webgl-error" class="webgl-error" hidden></div>
+          <div class="scene-toolbar" aria-label="3D scene controls">
+            <button id="btn-whole-library" type="button">Whole Library</button>
+            <button id="btn-reset-view" type="button">Reset View</button>
+            <button id="btn-autoplay" type="button" aria-pressed="false">Auto-Play Tour</button>
+            <button id="btn-expand-3d" type="button" class="mobile-only" aria-expanded="false">Expand 3D</button>
+          </div>
+          <div id="prop-popover" class="prop-popover" role="dialog" aria-labelledby="popover-title" hidden>
+            <button id="btn-close-popover" type="button" class="popover-close" aria-label="Close">×</button>
+            <strong id="popover-title"></strong>
+            <p id="popover-text"></p>
+            <button id="btn-popover-goto" type="button" class="popover-goto">Go to step →</button>
+          </div>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
