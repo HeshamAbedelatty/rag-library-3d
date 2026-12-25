@@ -17,7 +17,7 @@
           <span class="brand-mark" aria-hidden="true">RAG</span>
           <div>
             <h1>Smart Library 3D</h1>
-            <p>Retrieval-Augmented Generation, explained plainly</p>
+            <p>Retrieval-Augmented Generation — real terms, real pipeline</p>
           </div>
         </div>
         <span class="demo-badge">Illustrative demo</span>
@@ -25,7 +25,7 @@
       <main id="workspace" class="workspace">
         <aside id="walkthrough-panel" class="walkthrough-panel" aria-label="RAG walkthrough">
           <nav id="stage-nav" class="stage-nav" aria-label="Choose a stage"></nav>
-          <div id="scenario-pills" class="scenario-pills" aria-label="Choose a scenario"></div>
+          <div class="progress-track" aria-hidden="true"><div id="progress-fill" class="progress-fill"></div></div>
           <div class="stage-meta">
             <span id="stage-tag" class="stage-tag">Stage 1 of 6</span>
             <span id="wing-tag" class="wing-tag">Whole Library</span>
@@ -33,10 +33,15 @@
           <h2 id="stage-title">Welcome to the Smart Library</h2>
           <p id="stage-question" class="stage-question"></p>
           <div class="scenario-card">
-            <div class="scenario-label">Running example</div>
-            <strong id="scenario-question"></strong>
-            <p id="scenario-stage-note" class="scenario-note"></p>
-            <p id="scenario-answer" class="scenario-answer"></p>
+            <button id="btn-scenario-toggle" class="scenario-toggle" type="button" aria-expanded="true">
+              <span class="scenario-label">Running example</span>
+              <span class="scenario-caret" aria-hidden="true">▾</span>
+            </button>
+            <div id="scenario-body">
+              <strong id="scenario-question"></strong>
+              <p id="scenario-stage-note" class="scenario-note"></p>
+              <p id="scenario-answer" class="scenario-answer"></p>
+            </div>
           </div>
           <div class="panel-tabs" role="tablist" aria-label="Explanation sections">
             <button class="tab-btn active" type="button" data-tab="story" role="tab" aria-selected="true">Story</button>
@@ -81,6 +86,7 @@
             <p id="failure-detail" class="failure-detail" hidden></p>
           </div>
           <p class="disclaimer">Illustrative demo — not connected to a live AI or database.</p>
+          <p class="kbd-hints">← → stages · 1–6 jump · R reset view · Esc close</p>
           <div class="stage-actions">
             <button id="btn-back" type="button" class="secondary-btn">← Back</button>
             <button id="btn-restart" type="button" class="ghost-btn">Restart</button>
@@ -91,10 +97,38 @@
           <canvas id="library-canvas" aria-label="3D Smart Library scene"></canvas>
           <div id="webgl-error" class="webgl-error" hidden></div>
           <div class="scene-toolbar" aria-label="3D scene controls">
+            <button id="btn-guide" type="button" aria-expanded="true">☰ Guide</button>
             <button id="btn-whole-library" type="button">Whole Library</button>
             <button id="btn-reset-view" type="button">Reset View</button>
             <button id="btn-autoplay" type="button" aria-pressed="false">Auto-Play Tour</button>
-            <button id="btn-expand-3d" type="button" class="mobile-only" aria-expanded="false">Expand 3D</button>
+          </div>
+          <div id="scene-caption" class="scene-caption">
+            <span id="caption-wing" class="caption-wing">Whole Library</span>
+            <span id="caption-stage" class="caption-stage">Stage 1 of 6</span>
+            <strong id="caption-title"></strong>
+            <span id="caption-question" class="caption-question"></span>
+          </div>
+          <div id="scene-hint" class="scene-hint">Drag to orbit · Scroll to zoom · Click objects to learn</div>
+          <button id="scene-prev" class="scene-arrow scene-arrow-prev" type="button" aria-label="Previous stage" hidden>‹</button>
+          <button id="scene-next" class="scene-arrow scene-arrow-next" type="button" aria-label="Next stage" hidden>›</button>
+          <div id="welcome-overlay" class="welcome-overlay" role="dialog" aria-modal="true" aria-labelledby="welcome-title" hidden>
+            <div class="welcome-card">
+              <p class="welcome-kicker">Interactive 3D explainer</p>
+              <h2 id="welcome-title">What is RAG?</h2>
+              <p class="welcome-sub">
+                An interactive 3D guide to <strong>Retrieval-Augmented Generation</strong> —
+                chunking, embeddings, vector search, and grounded generation, visualized as a working pipeline.
+              </p>
+              <ul class="welcome-points">
+                <li>Dense + lexical retrieval</li>
+                <li>Top-K &amp; reranking</li>
+                <li>Cited, grounded answers</li>
+              </ul>
+              <div class="welcome-actions">
+                <button id="btn-welcome-start" type="button" class="primary-btn">Start the tour</button>
+                <button id="btn-welcome-skip" type="button" class="ghost-btn">Just look around</button>
+              </div>
+            </div>
           </div>
           <div id="prop-popover" class="prop-popover" role="dialog" aria-labelledby="popover-title" hidden>
             <button id="btn-close-popover" type="button" class="popover-close" aria-label="Close">×</button>

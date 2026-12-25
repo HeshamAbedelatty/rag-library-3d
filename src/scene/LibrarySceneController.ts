@@ -23,6 +23,7 @@ export class LibrarySceneController {
   private currentStage = 0;
   private inWholeLibrary = false;
   private pointerStart: { x: number; y: number } | null = null;
+  private hoveredPartId: string | null = null;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
 
@@ -35,6 +36,8 @@ export class LibrarySceneController {
       this.pointerStart = { x: event.clientX, y: event.clientY };
     });
     this.canvas.addEventListener('pointerup', (event) => this.handlePropClick(event));
+    this.canvas.addEventListener('pointermove', (event) => this.handleHover(event));
+    this.canvas.addEventListener('pointerleave', () => this.applyHoverHighlight(null));
     this.initialize();
   }
 
@@ -44,6 +47,61 @@ export class LibrarySceneController {
 
   private isPortraitViewport(): boolean {
     return this.container.clientWidth < this.container.clientHeight;
+  }
+
+  private setPointerFromEvent(event: PointerEvent): void {
+    const rect = this.canvas.getBoundingClientRect();
+    this.pointer.set(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1
+    );
+  }
+
+  private findPartId(object: THREE.Object3D): string | null {
+    let current: THREE.Object3D | null = object;
+    while (current) {
+      if (current.userData.partId) return current.userData.partId as string;
+      current = current.parent;
+    }
+    return null;
+  }
+
+  private handleHover(event: PointerEvent): void {
+    if (!this.camera || !this.scene || !this.stageVisuals) return;
+    this.setPointerFromEvent(event);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hits = this.raycaster.intersectObject(this.stageVisuals.group, true);
+    let partId: string | null = null;
+    for (const hit of hits) {
+      let blocked = false;
+      let current: THREE.Object3D | null = hit.object;
+      while (current) {
+        if (!current.visible) {
+          blocked = true;
+          break;
+        }
+        current = current.parent;
+      }
+      if (!blocked) {
+        partId = this.findPartId(hit.object);
+        if (partId) break;
+      }
+    }
+    this.canvas.style.cursor = partId ? 'pointer' : '';
+    this.applyHoverHighlight(partId);
+  }
+
+  private applyHoverHighlight(partId: string | null): void {
+    if (partId === this.hoveredPartId) return;
+    this.hoveredPartId = partId;
+    this.stageVisuals?.group.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const material = object.material;
+      if (!(material instanceof THREE.MeshStandardMaterial)) return;
+      const owner = this.findPartId(object);
+      if (!owner) return;
+      material.emissive.setHex(owner === partId ? 0xfbbf24 : 0x000000);
+    });
   }
 
   private handlePropClick(event: PointerEvent): void {
@@ -129,12 +187,22 @@ export class LibrarySceneController {
       });
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
       this.scene = new THREE.Scene();
       this.scene.background = new THREE.Color(0xf3ede1);
       this.scene.add(new THREE.HemisphereLight(0xffffff, 0xd9cdb8, 1.7));
-      const key = new THREE.DirectionalLight(0xffffff, 1.6);
-      key.position.set(8, 12, 10);
+      const key = new THREE.DirectionalLight(0xfff7e6, 1.7);
+      key.position.set(8, 14, 10);
+      key.castShadow = true;
+      key.shadow.mapSize.set(2048, 2048);
+      key.shadow.camera.left = -16;
+      key.shadow.camera.right = 16;
+      key.shadow.camera.top = 14;
+      key.shadow.camera.bottom = -14;
+      key.shadow.camera.far = 50;
+      key.shadow.bias = -0.0004;
       this.scene.add(key);
 
       const width = Math.max(this.container.clientWidth, 1);
@@ -143,6 +211,9 @@ export class LibrarySceneController {
       this.controls = new OrbitControls(this.camera, this.canvas);
       this.controls.enableDamping = true;
       this.controls.dampingFactor = 0.08;
+      this.camera.position.set(30, 18, 36);
+      this.controls.target.set(0, 1.5, 0);
+      this.controls.update();
       this.controls.addEventListener('start', () => {
         this.transitioning = false;
       });
@@ -151,6 +222,13 @@ export class LibrarySceneController {
       this.scene.add(room.group);
       this.stageVisuals = new LibraryStageVisuals();
       this.scene.add(this.stageVisuals.group);
+
+      this.scene.traverse((object) => {
+        if (object instanceof THREE.Mesh) {
+          object.castShadow = true;
+          object.receiveShadow = true;
+        }
+      });
 
       this.resize();
       this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -209,6 +287,9 @@ export class LibrarySceneController {
       this.camera.position.lerp(this.targetPosition, 0.08);
       this.controls.target.lerp(this.targetLookAt, 0.08);
       if (this.camera.position.distanceTo(this.targetPosition) < 0.08) this.transitioning = false;
+    }
+    if (!this.prefersReducedMotion()) {
+      this.stageVisuals?.update(performance.now() / 1000);
     }
     this.controls?.update();
     this.renderer.render(this.scene, this.camera);

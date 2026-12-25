@@ -5,7 +5,7 @@
 Create a **new, standalone** interactive 3D web app in **English (`dir="ltr"`)** that explains **Retrieval-Augmented Generation (RAG)** to complete beginners using a warm, everyday metaphor: **The Smart Library & Research Desk** — with **no black box**.
 
 - **Target location:** `D:\my_project\rag-library-3d` (completely independent from `D:\my_project\rag-3d-explainer`)
-- **Audience:** Complete beginners (non-engineers, students, product managers, early learners) — plain, friendly English first, with optional **"Tech name"** pills connecting each idea to real RAG terminology.
+- **Audience:** Technical learners (developers, students, PMs) — real RAG terminology (chunking, embeddings, vector store, hybrid search, top-k, grounded generation) inside a friendly library metaphor.
 - **Visual style:** Warm **Paper Library** diorama (soft parchment floor, natural oak accents, easy-on-the-eyes cream surfaces, high-contrast readable cards). *(Updated from the original bright white-studio spec for reduced eye strain.)*
 - **Hosting target:** 100% static client-side build (`dist/` with `base: './'`), free ($0) on GitHub Pages, Cloudflare Pages, Netlify, or Vercel.
 
@@ -87,19 +87,19 @@ Every stage answers **one plain-English question**, focuses the camera smoothly 
 
 ---
 
-## Continuous Everyday Story (Scenario Switcher)
+## Continuous Technical Story (Developer API Docs)
 
-Keep one super relatable running story across all 6 stages (clearly marked *"Illustrative demo — not connected to a live AI or database"*):
+Keep one relatable running story across all 6 stages (clearly marked *"Illustrative demo — not connected to a live AI or database"*):
 
-1. **Vacation Days (Success by Meaning):**  
-   *Question:* `"How many paid days off do I get each year?"`  
-   *Matches:* `"Full-time employees earn 25 vacation days annually (Employee Handbook, p. 4)."`
-2. **Form Code `HR-402` (Why Exact Words Help):**  
-   *Question:* `"How do I submit Form HR-402?"`  
-   *Shows:* Meaning search alone confuses `HR-402` with `HR-409`; adding exact word search puts `HR-402` first.
-3. **Pet Policy (Missing Info → Honest Abstention):**  
-   *Question:* `"Can I bring my dog to the office?"`  
-   *Shows:* No pet policy exists in the library, so the writer safely answers: *"I couldn't find that in the provided handbook."*
+1. **API Rate Limit (Success + Hybrid Search):**  
+   *Question:* `"What's the rate limit for POST /v2/search?"`  
+   *Matches:* `"100 requests/minute per API key (API Reference v2.3, §Rate Limits)."`
+2. **Auth Endpoint (Exact Identifier):**  
+   *Question:* `"Which endpoint returns an OAuth token?"`  
+   *Shows:* Dense-only search can confuse `/v2/auth` variants; hybrid search ranks the exact endpoint first.
+3. **Webhook Retries (Missing Info → Abstention):**  
+   *Question:* `"How many times are failed webhooks retried?"`  
+   *Shows:* No chunk covers webhook retries, so the generator abstains honestly.
 
 ---
 

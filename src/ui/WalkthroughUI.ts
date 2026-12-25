@@ -8,10 +8,15 @@ import { WalkthroughStore, WalkthroughTab } from '../state/walkthroughStore';
 export class WalkthroughUI {
   private autoPlayTimer: number | null = null;
   private popoverStageIndex = 0;
+  private panelOpen = true;
+  private readonly visitedStages = new Set<number>();
 
+  private readonly panel = this.mustQuery<HTMLElement>('#walkthrough-panel');
+  private readonly progressFill = this.mustQuery<HTMLElement>('#progress-fill');
+  private readonly scenarioCard = this.mustQuery<HTMLElement>('.scenario-card');
+  private readonly scenarioToggle = this.mustQuery<HTMLButtonElement>('#btn-scenario-toggle');
   private readonly workspace = this.mustQuery<HTMLElement>('#workspace');
   private readonly stageNav = this.mustQuery<HTMLElement>('#stage-nav');
-  private readonly scenarioPills = this.mustQuery<HTMLElement>('#scenario-pills');
   private readonly stageTag = this.mustQuery<HTMLElement>('#stage-tag');
   private readonly wingTag = this.mustQuery<HTMLElement>('#wing-tag');
   private readonly stageTitle = this.mustQuery<HTMLElement>('#stage-title');
@@ -40,12 +45,21 @@ export class WalkthroughUI {
   private readonly wholeLibraryButton = this.mustQuery<HTMLButtonElement>('#btn-whole-library');
   private readonly resetViewButton = this.mustQuery<HTMLButtonElement>('#btn-reset-view');
   private readonly autoPlayButton = this.mustQuery<HTMLButtonElement>('#btn-autoplay');
-  private readonly expand3dButton = this.mustQuery<HTMLButtonElement>('#btn-expand-3d');
+  private readonly guideButton = this.mustQuery<HTMLButtonElement>('#btn-guide');
+  private readonly scenePrev = this.mustQuery<HTMLButtonElement>('#scene-prev');
+  private readonly sceneNext = this.mustQuery<HTMLButtonElement>('#scene-next');
+  private readonly captionWing = this.mustQuery<HTMLElement>('#caption-wing');
+  private readonly captionStage = this.mustQuery<HTMLElement>('#caption-stage');
+  private readonly captionTitle = this.mustQuery<HTMLElement>('#caption-title');
+  private readonly captionQuestion = this.mustQuery<HTMLElement>('#caption-question');
   private readonly popover = this.mustQuery<HTMLElement>('#prop-popover');
   private readonly popoverTitle = this.mustQuery<HTMLElement>('#popover-title');
   private readonly popoverText = this.mustQuery<HTMLElement>('#popover-text');
   private readonly popoverGoto = this.mustQuery<HTMLButtonElement>('#btn-popover-goto');
   private readonly popoverClose = this.mustQuery<HTMLButtonElement>('#btn-close-popover');
+  private readonly welcomeOverlay = this.mustQuery<HTMLElement>('#welcome-overlay');
+  private readonly welcomeStart = this.mustQuery<HTMLButtonElement>('#btn-welcome-start');
+  private readonly welcomeSkip = this.mustQuery<HTMLButtonElement>('#btn-welcome-skip');
 
   constructor(
     private readonly store: WalkthroughStore,
@@ -53,9 +67,53 @@ export class WalkthroughUI {
   ) {
     this.bindStaticControls();
     this.renderStageNav();
-    this.renderScenarioPills();
     this.renderFailureChips();
     this.render();
+    try {
+      const stored = localStorage.getItem('rag-library-panel');
+      this.panelOpen = stored ? stored === 'open' : window.innerWidth >= 960;
+    } catch {
+      this.panelOpen = window.innerWidth >= 960;
+    }
+    this.applyPanelState();
+    this.maybeShowWelcome();
+  }
+
+  private applyPanelState(): void {
+    this.workspace.classList.toggle('panel-open', this.panelOpen);
+    this.guideButton.setAttribute('aria-expanded', String(this.panelOpen));
+    this.guideButton.textContent = this.panelOpen ? '☰ Guide' : '☰ Show Guide';
+    this.scenePrev.hidden = this.panelOpen;
+    this.sceneNext.hidden = this.panelOpen;
+  }
+
+  private togglePanel(): void {
+    this.panelOpen = !this.panelOpen;
+    try {
+      localStorage.setItem('rag-library-panel', this.panelOpen ? 'open' : 'closed');
+    } catch {
+      // ignore storage errors
+    }
+    this.applyPanelState();
+  }
+
+  private maybeShowWelcome(): void {
+    try {
+      if (localStorage.getItem('rag-library-welcome') === 'seen') return;
+    } catch {
+      // localStorage unavailable — show the overlay anyway
+    }
+    this.welcomeOverlay.hidden = false;
+    this.welcomeStart.focus();
+  }
+
+  private dismissWelcome(): void {
+    this.welcomeOverlay.hidden = true;
+    try {
+      localStorage.setItem('rag-library-welcome', 'seen');
+    } catch {
+      // ignore storage errors
+    }
   }
 
   showPropPopover(partId: string): void {
@@ -143,11 +201,17 @@ export class WalkthroughUI {
       }
     });
 
-    this.expand3dButton.addEventListener('click', () => {
-      const expanded = this.workspace.classList.toggle('expanded-3d');
-      this.expand3dButton.setAttribute('aria-expanded', String(expanded));
-      this.expand3dButton.textContent = expanded ? 'Show Guide' : 'Expand 3D';
-      window.setTimeout(() => this.sceneController.resizeNow(), 50);
+    this.guideButton.addEventListener('click', () => this.togglePanel());
+
+    this.scenePrev.addEventListener('click', () => {
+      this.stopAutoPlay();
+      this.store.back();
+      this.render();
+    });
+    this.sceneNext.addEventListener('click', () => {
+      this.stopAutoPlay();
+      this.store.next();
+      this.render();
     });
 
     this.popoverClose.addEventListener('click', () => {
@@ -161,9 +225,27 @@ export class WalkthroughUI {
       this.render();
     });
 
+    this.welcomeStart.addEventListener('click', () => this.dismissWelcome());
+    this.welcomeSkip.addEventListener('click', () => this.dismissWelcome());
+
+    this.scenarioToggle.addEventListener('click', () => {
+      const collapsed = this.scenarioCard.classList.toggle('collapsed');
+      this.scenarioToggle.setAttribute('aria-expanded', String(!collapsed));
+    });
+    this.welcomeOverlay.addEventListener('click', (event) => {
+      if (event.target === this.welcomeOverlay) this.dismissWelcome();
+    });
+
     document.addEventListener('keydown', (event) => {
       const tag = (event.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (!this.welcomeOverlay.hidden) {
+        if (event.key === 'Escape') this.dismissWelcome();
+        if (event.key === 'Enter' && document.activeElement === this.welcomeOverlay) {
+          this.dismissWelcome();
+        }
+        return;
+      }
       if (event.key === 'ArrowLeft') {
         this.stopAutoPlay();
         this.store.back();
@@ -178,8 +260,14 @@ export class WalkthroughUI {
         this.render();
       } else if (event.key.toLowerCase() === 'r') {
         this.sceneController.resetView();
+      } else if (event.key.toLowerCase() === 'b') {
+        this.togglePanel();
       } else if (event.key === 'Escape') {
-        this.popover.hidden = true;
+        if (!this.welcomeOverlay.hidden) {
+          this.dismissWelcome();
+        } else {
+          this.popover.hidden = true;
+        }
       }
     });
   }
@@ -223,17 +311,13 @@ export class WalkthroughUI {
     });
   }
 
-  private renderScenarioPills(): void {
-    this.scenarioPills.replaceChildren();
-    SCENARIOS.forEach((scenario, index) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = scenario.name;
-      button.addEventListener('click', () => {
-        this.store.setScenario(index);
-        this.renderScenario();
-      });
-      this.scenarioPills.append(button);
+  private renderStageNavState(): void {
+    this.stageNav.querySelectorAll('button').forEach((btn, i) => {
+      const visited = this.visitedStages.has(i);
+      btn.classList.toggle('visited', visited);
+      if (!btn.classList.contains('active')) {
+        btn.textContent = visited ? '✓' : String(i + 1);
+      }
     });
   }
 
@@ -281,10 +365,7 @@ export class WalkthroughUI {
   }
 
   private renderScenario(): void {
-    const scenario = SCENARIOS[this.store.scenario] ?? SCENARIOS[0];
-    this.scenarioPills.querySelectorAll('button').forEach((btn, i) => {
-      btn.classList.toggle('active', i === this.store.scenario);
-    });
+    const scenario = SCENARIOS[0];
     this.scenarioQuestion.textContent = scenario.question;
     this.scenarioStageNote.textContent = scenario.stageNotes[this.store.stage] ?? '';
     this.scenarioAnswer.textContent = scenario.answer;
@@ -377,6 +458,21 @@ export class WalkthroughUI {
     this.wingTag.textContent = stage.wingLabel;
     this.wingTag.className = `wing-tag wing-${stage.wing}`;
 
+    const wingNames: Record<string, string> = { overview: 'Whole Library', prep: 'Prep Room', reading: 'Reading Room' };
+    if (this.store.wholeLibrary) {
+      this.captionWing.textContent = 'Whole Library';
+      this.captionWing.className = 'caption-wing wing-overview';
+      this.captionStage.textContent = 'Overview';
+      this.captionTitle.textContent = 'Explore the Smart Library';
+      this.captionQuestion.textContent = 'Drag to orbit · click any station to learn';
+    } else {
+      this.captionWing.textContent = wingNames[stage.wing] ?? stage.wingLabel;
+      this.captionWing.className = `caption-wing wing-${stage.wing}`;
+      this.captionStage.textContent = `Stage ${index + 1} of ${projectConfig.stageCount}`;
+      this.captionTitle.textContent = stage.title;
+      this.captionQuestion.textContent = stage.question;
+    }
+
     this.stageTitle.textContent = stage.title;
     this.stageQuestion.textContent = stage.question;
     this.storyText.textContent = stage.summary;
@@ -410,10 +506,18 @@ export class WalkthroughUI {
 
     this.stageNav.querySelectorAll('button').forEach((btn, i) => {
       btn.classList.toggle('active', i === index);
+      if (i === index) btn.textContent = String(i + 1);
     });
+    this.visitedStages.add(index);
+    this.renderStageNavState();
+    this.progressFill.style.width = `${((index + 1) / RAG_STAGES.length) * 100}%`;
+    this.panel.dataset.wing = stage.wing;
+    this.panel.scrollTop = 0;
 
     this.backButton.disabled = index === 0;
     this.nextButton.disabled = index === RAG_STAGES.length - 1;
+    this.scenePrev.disabled = index === 0;
+    this.sceneNext.disabled = index === RAG_STAGES.length - 1;
     this.nextButton.textContent = index === 0 ? 'Start the Tour →' : 'Next →';
     this.wholeLibraryButton.classList.toggle('active', this.store.wholeLibrary);
 
