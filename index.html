@@ -17,37 +17,89 @@
           <span class="brand-mark" aria-hidden="true">RAG</span>
           <div>
             <h1>Smart Library 3D</h1>
-            <p>Retrieval-Augmented Generation — real terms, real pipeline</p>
+            <p>Retrieval-Augmented Generation, explained as two journeys</p>
           </div>
         </div>
         <span class="demo-badge">Illustrative demo</span>
       </header>
       <main id="workspace" class="workspace">
         <aside id="walkthrough-panel" class="walkthrough-panel" aria-label="RAG walkthrough">
-          <nav id="stage-nav" class="stage-nav" aria-label="Choose a stage"></nav>
-          <div class="progress-track" aria-hidden="true"><div id="progress-fill" class="progress-fill"></div></div>
-          <div class="stage-meta">
-            <span id="stage-tag" class="stage-tag">Stage 1 of 6</span>
-            <span id="wing-tag" class="wing-tag">Whole Library</span>
+          <nav id="chapter-nav" class="chapter-nav" aria-label="Choose a journey"></nav>
+          <nav id="stage-nav" class="stage-nav" aria-label="Choose a step"></nav>
+          <div class="progress-track" aria-hidden="true">
+            <div id="progress-fill" class="progress-fill"></div>
           </div>
-          <h2 id="stage-title">Welcome to the Smart Library</h2>
+          <div class="stage-meta">
+            <span id="stage-tag" class="stage-tag">Part 1 · Step 1 of 4</span>
+            <span id="wing-tag" class="wing-tag wing-document">Document's journey</span>
+            <button
+              id="btn-close-guide"
+              class="guide-close"
+              type="button"
+              aria-label="Hide the walkthrough guide"
+            >
+              Hide guide
+            </button>
+          </div>
+          <h2 id="stage-title" tabindex="-1">Welcome to the Smart Library</h2>
           <p id="stage-question" class="stage-question"></p>
+          <p id="chapter-note" class="chapter-note" hidden></p>
           <div class="scenario-card">
-            <button id="btn-scenario-toggle" class="scenario-toggle" type="button" aria-expanded="true">
+            <button
+              id="btn-scenario-toggle"
+              class="scenario-toggle"
+              type="button"
+              aria-expanded="true"
+              aria-controls="scenario-body"
+            >
               <span class="scenario-label">Running example</span>
               <span class="scenario-caret" aria-hidden="true">▾</span>
             </button>
             <div id="scenario-body">
+              <div
+                id="scenario-picker"
+                class="scenario-picker"
+                role="group"
+                aria-label="Choose a running example"
+              ></div>
               <strong id="scenario-question"></strong>
               <p id="scenario-stage-note" class="scenario-note"></p>
-              <p id="scenario-answer" class="scenario-answer"></p>
+              <p class="scenario-outcome-label">What this setup produces</p>
+              <p
+                id="scenario-answer"
+                class="scenario-answer"
+                data-tone="good"
+                aria-live="polite"
+              ></p>
             </div>
           </div>
           <div class="panel-tabs" role="tablist" aria-label="Explanation sections">
-            <button class="tab-btn active" type="button" data-tab="story" role="tab" aria-selected="true">Story</button>
-            <button class="tab-btn" type="button" data-tab="details" role="tab" aria-selected="false">Details</button>
+            <button
+              id="tab-story-btn"
+              class="tab-btn active"
+              type="button"
+              data-tab="story"
+              role="tab"
+              aria-selected="true"
+              aria-controls="tab-story"
+              tabindex="0"
+            >
+              Story
+            </button>
+            <button
+              id="tab-details-btn"
+              class="tab-btn"
+              type="button"
+              data-tab="details"
+              role="tab"
+              aria-selected="false"
+              aria-controls="tab-details"
+              tabindex="-1"
+            >
+              Details
+            </button>
           </div>
-          <div id="tab-story" class="tab-panel" role="tabpanel">
+          <div id="tab-story" class="tab-panel" role="tabpanel" aria-labelledby="tab-story-btn">
             <p id="story-text" class="story-text"></p>
             <div class="flow-strip" aria-label="Step flow">
               <div class="flow-node"><span>In</span><strong id="flow-in"></strong></div>
@@ -56,11 +108,21 @@
               <span class="flow-arrow" aria-hidden="true">→</span>
               <div class="flow-node"><span>Out</span><strong id="flow-output"></strong></div>
             </div>
+            <details class="station-directory">
+              <summary>Explore each station in words</summary>
+              <ul id="station-list" class="station-list"></ul>
+            </details>
             <div id="stage-toggles" class="stage-toggles"></div>
             <p id="toggle-effect" class="toggle-effect"></p>
           </div>
-          <div id="tab-details" class="tab-panel" role="tabpanel" hidden>
-            <strong class="section-heading">Real RAG terms</strong>
+          <div
+            id="tab-details"
+            class="tab-panel"
+            role="tabpanel"
+            aria-labelledby="tab-details-btn"
+            hidden
+          >
+            <strong class="section-heading">Plain-English glossary</strong>
             <ul id="terms-list" class="terms-list"></ul>
             <div class="tradeoffs-grid">
               <div class="tradeoff-box pros">
@@ -80,13 +142,35 @@
             <div id="quiz" class="quiz-box"></div>
             <p id="quiz-feedback" class="quiz-feedback" aria-live="polite"></p>
           </div>
+          <section
+            id="completion-card"
+            class="completion-card"
+            aria-labelledby="completion-title"
+            tabindex="-1"
+            hidden
+          >
+            <p class="completion-kicker">Tour complete</p>
+            <h3 id="completion-title">You reached the end</h3>
+            <p id="completion-summary"></p>
+            <p id="completion-score" class="completion-score"></p>
+            <div class="completion-actions">
+              <button id="btn-completion-review" type="button" class="secondary-btn">
+                Keep reviewing
+              </button>
+              <button id="btn-completion-restart" type="button" class="ghost-btn">
+                Start over
+              </button>
+            </div>
+          </section>
           <div class="failure-section">
-            <button id="btn-failures" class="failure-button" type="button" aria-expanded="false">Why can it fail?</button>
+            <button id="btn-failures" class="failure-button" type="button" aria-expanded="false">
+              Why can it fail?
+            </button>
             <div id="failure-chips" class="failure-chips" hidden></div>
-            <p id="failure-detail" class="failure-detail" hidden></p>
+            <p id="failure-detail" class="failure-detail" tabindex="-1" hidden></p>
           </div>
           <p class="disclaimer">Illustrative demo — not connected to a live AI or database.</p>
-          <p class="kbd-hints">← → stages · 1–6 jump · R reset view · Esc close</p>
+          <p class="kbd-hints">← → steps · 1–4 jump · R reset view · G guide · Esc close</p>
           <div class="stage-actions">
             <button id="btn-back" type="button" class="secondary-btn">← Back</button>
             <button id="btn-restart" type="button" class="ghost-btn">Restart</button>
@@ -95,50 +179,129 @@
         </aside>
         <section id="scene-viewport" class="scene-viewport" aria-label="Interactive 3D RAG library">
           <canvas id="library-canvas" aria-label="3D Smart Library scene"></canvas>
-          <div id="webgl-error" class="webgl-error" hidden></div>
-          <div class="scene-toolbar" aria-label="3D scene controls">
-            <button id="btn-guide" type="button" aria-expanded="true">☰ Guide</button>
-            <button id="btn-whole-library" type="button">Whole Library</button>
-            <button id="btn-reset-view" type="button">Reset View</button>
-            <button id="btn-autoplay" type="button" aria-pressed="false">Auto-Play Tour</button>
-          </div>
-          <div id="scene-caption" class="scene-caption">
-            <span id="caption-wing" class="caption-wing">Whole Library</span>
-            <span id="caption-stage" class="caption-stage">Stage 1 of 6</span>
-            <strong id="caption-title"></strong>
-            <span id="caption-question" class="caption-question"></span>
-          </div>
-          <div id="scene-hint" class="scene-hint">Drag to orbit · Scroll to zoom · Click objects to learn</div>
-          <button id="scene-prev" class="scene-arrow scene-arrow-prev" type="button" aria-label="Previous stage" hidden>‹</button>
-          <button id="scene-next" class="scene-arrow scene-arrow-next" type="button" aria-label="Next stage" hidden>›</button>
-          <div id="welcome-overlay" class="welcome-overlay" role="dialog" aria-modal="true" aria-labelledby="welcome-title" hidden>
-            <div class="welcome-card">
-              <p class="welcome-kicker">Interactive 3D explainer</p>
-              <h2 id="welcome-title">What is RAG?</h2>
-              <p class="welcome-sub">
-                An interactive 3D guide to <strong>Retrieval-Augmented Generation</strong> —
-                chunking, embeddings, vector search, and grounded generation, visualized as a working pipeline.
-              </p>
-              <ul class="welcome-points">
-                <li>Dense + lexical retrieval</li>
-                <li>Top-K &amp; reranking</li>
-                <li>Cited, grounded answers</li>
-              </ul>
-              <div class="welcome-actions">
-                <button id="btn-welcome-start" type="button" class="primary-btn">Start the tour</button>
-                <button id="btn-welcome-skip" type="button" class="ghost-btn">Just look around</button>
-              </div>
+          <div id="webgl-error" class="webgl-error" role="alert" hidden>
+            <strong>3D view unavailable</strong>
+            <p id="webgl-error-message"></p>
+            <div class="webgl-error-actions">
+              <button id="btn-webgl-reload" type="button" class="primary-btn">Reload page</button>
+              <button id="btn-webgl-guide" type="button" class="secondary-btn">Open Guide</button>
             </div>
           </div>
-          <div id="prop-popover" class="prop-popover" role="dialog" aria-labelledby="popover-title" hidden>
-            <button id="btn-close-popover" type="button" class="popover-close" aria-label="Close">×</button>
-            <strong id="popover-title"></strong>
-            <p id="popover-text"></p>
-            <button id="btn-popover-goto" type="button" class="popover-goto">Go to step →</button>
+          <div id="scene-callout" class="scene-callout" hidden>
+            <strong id="callout-label"></strong>
+            <span id="callout-text"></span>
           </div>
+          <div class="scene-toolbar" aria-label="3D scene controls">
+            <button
+              id="btn-guide"
+              type="button"
+              aria-expanded="true"
+              aria-controls="walkthrough-panel"
+              title="Open or close the reading guide"
+            >
+              Guide
+            </button>
+            <button
+              id="btn-overview"
+              type="button"
+              aria-pressed="false"
+              title="See both journeys at once"
+              disabled
+            >
+              Overview
+            </button>
+            <button
+              id="btn-replay"
+              type="button"
+              title="Replay the current step's animation"
+              disabled
+            >
+              Replay
+            </button>
+            <button
+              id="btn-follow"
+              type="button"
+              aria-pressed="false"
+              title="Follow the tour automatically"
+              disabled
+            >
+              Follow
+            </button>
+          </div>
+          <div id="scene-caption" class="scene-caption">
+            <span id="caption-wing" class="caption-wing wing-document">Document's journey</span>
+            <span id="caption-stage" class="caption-stage">Part 1 · Step 1 of 4</span>
+            <strong id="caption-title" tabindex="-1"></strong>
+            <span id="caption-question" class="caption-question"></span>
+          </div>
+          <div id="scene-hint" class="scene-hint">
+            Drag to orbit · Scroll or pinch to zoom · Click a station to jump to its step
+          </div>
+          <button
+            id="scene-prev"
+            class="scene-arrow scene-arrow-prev"
+            type="button"
+            aria-label="Previous step"
+            hidden
+          >
+            ‹
+          </button>
+          <button
+            id="scene-next"
+            class="scene-arrow scene-arrow-next"
+            type="button"
+            aria-label="Next step"
+            hidden
+          >
+            ›
+          </button>
         </section>
       </main>
     </div>
+    <dialog
+      id="welcome-dialog"
+      class="welcome-dialog"
+      aria-labelledby="welcome-title"
+      aria-describedby="welcome-summary"
+      aria-modal="true"
+    >
+      <div class="welcome-card">
+        <p class="welcome-kicker">Interactive 3D explainer</p>
+        <h2 id="welcome-title">What is RAG?</h2>
+        <p id="welcome-summary" class="welcome-sub">
+          RAG gives an AI a library card: it looks up relevant pages before answering, so the answer
+          can be based on your documents instead of memory alone.
+        </p>
+        <div class="welcome-journeys">
+          <div class="welcome-journey document">
+            <strong>Part 1 · The document's journey</strong>
+            <span>A document arrives, is split into chunks, embedded, and shelved in the vector cabinet.</span>
+          </div>
+          <div class="welcome-journey question">
+            <strong>Part 2 · The question's journey</strong>
+            <span>A question arrives, searches that same cabinet, ranks the matches, and becomes a cited answer.</span>
+          </div>
+        </div>
+        <details class="welcome-note">
+          <summary>Why two journeys? Closed-book vs open-book</summary>
+          <p>
+            A model answering from memory alone is “closed-book” — it can only guess about private or
+            current information. RAG is “open-book”: the model may look up real pages first, then
+            answer from them. Part 1 shows the book being stocked; Part 2 shows it being used.
+          </p>
+        </details>
+        <ul class="welcome-points">
+          <li>Follow one document and one question through the 3D library</li>
+          <li>Change the example and see the result</li>
+          <li>Check your understanding at your own pace</li>
+        </ul>
+        <div class="welcome-actions">
+          <button id="btn-welcome-start" type="button" class="primary-btn">Start the tour</button>
+          <button id="btn-welcome-skip" type="button" class="ghost-btn">Just look around</button>
+        </div>
+      </div>
+    </dialog>
+    <div id="stage-announcement" class="sr-only" aria-live="polite" aria-atomic="true"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

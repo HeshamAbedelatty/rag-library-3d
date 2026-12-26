@@ -1,5 +1,7 @@
+import { JOURNEY_STEPS } from './data/journey';
+
 export const projectConfig = {
   language: 'en',
   direction: 'ltr',
-  stageCount: 6,
+  stepCount: JOURNEY_STEPS.length,
 } as const;

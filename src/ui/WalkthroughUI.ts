@@ -1,33 +1,70 @@
-import { FAILURE_CHIPS, PROP_CARDS, STAGE_QUIZZES } from '../data/libraryMeta';
+import { FAILURE_CHIPS, STATION_CARDS, STEP_QUIZZES } from '../data/libraryMeta';
+import type { FailureChipMeta } from '../data/libraryMeta';
+import { GLOSSARY } from '../data/glossary';
 import { SCENARIOS } from '../data/scenarios';
-import { RAG_STAGES } from '../data/stages';
-import { projectConfig } from '../projectConfig';
-import { LibrarySceneController } from '../scene/LibrarySceneController';
-import { WalkthroughStore, WalkthroughTab } from '../state/walkthroughStore';
+import {
+  JOURNEY_CHAPTERS,
+  JOURNEY_STEPS,
+  getChapter,
+  getStepPosition,
+  globalStepIndex,
+} from '../data/journey';
+import type { ChapterId } from '../data/journey';
+import type {
+  CalloutAnchor,
+  JourneySceneState,
+  WalkthroughScene,
+} from '../scene/WalkthroughScene';
+import { getScenarioOutcome, getStepFlow } from '../state/scenarioOutcome';
+import { WalkthroughStore } from '../state/walkthroughStore';
+import type { WalkthroughTab } from '../state/walkthroughStore';
+
+const FOLLOW_DWELL_MS = 3800;
+const PROGRESS_STORAGE_KEY = 'rag-library-progress-v2';
+const PANEL_STORAGE_KEY = 'rag-library-panel';
+const WELCOME_STORAGE_KEY = 'rag-library-welcome';
+const CALLOUT_MARGIN = 12;
 
 export class WalkthroughUI {
-  private autoPlayTimer: number | null = null;
-  private popoverStageIndex = 0;
+  private followTimer: number | null = null;
+  private followToken = 0;
   private panelOpen = true;
-  private readonly visitedStages = new Set<number>();
+  private lastRenderedStep: string | null = null;
+  private lastRenderedChapter: ChapterId | null = null;
+  private lastRenderedOverview = false;
+  private lastCalloutStep: string | null = null;
+  private completionDismissed = false;
+  private sceneReady = false;
+  private sceneController: WalkthroughScene | null;
+  private lastAnchor: CalloutAnchor | null = null;
 
-  private readonly panel = this.mustQuery<HTMLElement>('#walkthrough-panel');
-  private readonly progressFill = this.mustQuery<HTMLElement>('#progress-fill');
-  private readonly scenarioCard = this.mustQuery<HTMLElement>('.scenario-card');
-  private readonly scenarioToggle = this.mustQuery<HTMLButtonElement>('#btn-scenario-toggle');
   private readonly workspace = this.mustQuery<HTMLElement>('#workspace');
+  private readonly skipLink = this.mustQuery<HTMLAnchorElement>('.skip-link');
+  private readonly panel = this.mustQuery<HTMLElement>('#walkthrough-panel');
+  private readonly viewport = this.mustQuery<HTMLElement>('#scene-viewport');
+  private readonly guideButton = this.mustQuery<HTMLButtonElement>('#btn-guide');
+  private readonly closeGuideButton = this.mustQuery<HTMLButtonElement>('#btn-close-guide');
+  private readonly chapterNav = this.mustQuery<HTMLElement>('#chapter-nav');
   private readonly stageNav = this.mustQuery<HTMLElement>('#stage-nav');
+  private readonly progressFill = this.mustQuery<HTMLElement>('#progress-fill');
   private readonly stageTag = this.mustQuery<HTMLElement>('#stage-tag');
   private readonly wingTag = this.mustQuery<HTMLElement>('#wing-tag');
+  private readonly chapterNote = this.mustQuery<HTMLElement>('#chapter-note');
   private readonly stageTitle = this.mustQuery<HTMLElement>('#stage-title');
   private readonly stageQuestion = this.mustQuery<HTMLElement>('#stage-question');
+  private readonly scenarioCard = this.mustQuery<HTMLElement>('.scenario-card');
+  private readonly scenarioToggle = this.mustQuery<HTMLButtonElement>('#btn-scenario-toggle');
+  private readonly scenarioPicker = this.mustQuery<HTMLElement>('#scenario-picker');
   private readonly scenarioQuestion = this.mustQuery<HTMLElement>('#scenario-question');
   private readonly scenarioStageNote = this.mustQuery<HTMLElement>('#scenario-stage-note');
   private readonly scenarioAnswer = this.mustQuery<HTMLElement>('#scenario-answer');
+  private readonly tabButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.tab-btn'));
+  private readonly tabPanels = Array.from(document.querySelectorAll<HTMLElement>('.tab-panel'));
   private readonly storyText = this.mustQuery<HTMLElement>('#story-text');
   private readonly flowIn = this.mustQuery<HTMLElement>('#flow-in');
   private readonly flowAction = this.mustQuery<HTMLElement>('#flow-action');
   private readonly flowOutput = this.mustQuery<HTMLElement>('#flow-output');
+  private readonly stationList = this.mustQuery<HTMLElement>('#station-list');
   private readonly toggles = this.mustQuery<HTMLElement>('#stage-toggles');
   private readonly toggleEffect = this.mustQuery<HTMLElement>('#toggle-effect');
   private readonly termsList = this.mustQuery<HTMLElement>('#terms-list');
@@ -36,287 +73,614 @@ export class WalkthroughUI {
   private readonly watchoutText = this.mustQuery<HTMLElement>('#watchout-text');
   private readonly quizBox = this.mustQuery<HTMLElement>('#quiz');
   private readonly quizFeedback = this.mustQuery<HTMLElement>('#quiz-feedback');
+  private readonly completionCard = this.mustQuery<HTMLElement>('#completion-card');
+  private readonly completionSummary = this.mustQuery<HTMLElement>('#completion-summary');
+  private readonly completionScore = this.mustQuery<HTMLElement>('#completion-score');
+  private readonly completionReviewButton = this.mustQuery<HTMLButtonElement>('#btn-completion-review');
+  private readonly completionRestartButton = this.mustQuery<HTMLButtonElement>('#btn-completion-restart');
   private readonly failureButton = this.mustQuery<HTMLButtonElement>('#btn-failures');
   private readonly failureChips = this.mustQuery<HTMLElement>('#failure-chips');
   private readonly failureDetail = this.mustQuery<HTMLElement>('#failure-detail');
   private readonly backButton = this.mustQuery<HTMLButtonElement>('#btn-back');
   private readonly restartButton = this.mustQuery<HTMLButtonElement>('#btn-restart');
   private readonly nextButton = this.mustQuery<HTMLButtonElement>('#btn-next');
-  private readonly wholeLibraryButton = this.mustQuery<HTMLButtonElement>('#btn-whole-library');
-  private readonly resetViewButton = this.mustQuery<HTMLButtonElement>('#btn-reset-view');
-  private readonly autoPlayButton = this.mustQuery<HTMLButtonElement>('#btn-autoplay');
-  private readonly guideButton = this.mustQuery<HTMLButtonElement>('#btn-guide');
+  private readonly overviewButton = this.mustQuery<HTMLButtonElement>('#btn-overview');
+  private readonly replayButton = this.mustQuery<HTMLButtonElement>('#btn-replay');
+  private readonly followButton = this.mustQuery<HTMLButtonElement>('#btn-follow');
   private readonly scenePrev = this.mustQuery<HTMLButtonElement>('#scene-prev');
   private readonly sceneNext = this.mustQuery<HTMLButtonElement>('#scene-next');
   private readonly captionWing = this.mustQuery<HTMLElement>('#caption-wing');
   private readonly captionStage = this.mustQuery<HTMLElement>('#caption-stage');
   private readonly captionTitle = this.mustQuery<HTMLElement>('#caption-title');
   private readonly captionQuestion = this.mustQuery<HTMLElement>('#caption-question');
-  private readonly popover = this.mustQuery<HTMLElement>('#prop-popover');
-  private readonly popoverTitle = this.mustQuery<HTMLElement>('#popover-title');
-  private readonly popoverText = this.mustQuery<HTMLElement>('#popover-text');
-  private readonly popoverGoto = this.mustQuery<HTMLButtonElement>('#btn-popover-goto');
-  private readonly popoverClose = this.mustQuery<HTMLButtonElement>('#btn-close-popover');
-  private readonly welcomeOverlay = this.mustQuery<HTMLElement>('#welcome-overlay');
+  private readonly callout = this.mustQuery<HTMLElement>('#scene-callout');
+  private readonly calloutLabel = this.mustQuery<HTMLElement>('#callout-label');
+  private readonly calloutText = this.mustQuery<HTMLElement>('#callout-text');
+  private readonly welcomeDialog = this.mustQuery<HTMLDialogElement>('#welcome-dialog');
   private readonly welcomeStart = this.mustQuery<HTMLButtonElement>('#btn-welcome-start');
   private readonly welcomeSkip = this.mustQuery<HTMLButtonElement>('#btn-welcome-skip');
+  private readonly errorPanel = this.mustQuery<HTMLElement>('#webgl-error');
+  private readonly errorMessage = this.mustQuery<HTMLElement>('#webgl-error-message');
+  private readonly errorReloadButton = this.mustQuery<HTMLButtonElement>('#btn-webgl-reload');
+  private readonly errorGuideButton = this.mustQuery<HTMLButtonElement>('#btn-webgl-guide');
+  private readonly liveAnnouncement = this.mustQuery<HTMLElement>('#stage-announcement');
 
   constructor(
     private readonly store: WalkthroughStore,
-    private readonly sceneController: LibrarySceneController
+    initialScene: WalkthroughScene | null = null
   ) {
+    this.sceneController = initialScene;
+    this.sceneReady = initialScene !== null;
+    this.restoreProgress();
     this.bindStaticControls();
+    this.buildScenarioPicker();
+    this.buildStationDirectory();
+    this.renderChapterNav();
     this.renderStageNav();
     this.renderFailureChips();
     this.render();
+
     try {
-      const stored = localStorage.getItem('rag-library-panel');
+      const stored = localStorage.getItem(PANEL_STORAGE_KEY);
       this.panelOpen = stored ? stored === 'open' : window.innerWidth >= 960;
     } catch {
       this.panelOpen = window.innerWidth >= 960;
     }
     this.applyPanelState();
+    this.setSceneControlsDisabled(!this.sceneReady);
     this.maybeShowWelcome();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Persistence and layout
+  // ---------------------------------------------------------------------------
+
+  private restoreProgress(): void {
+    try {
+      const raw = localStorage.getItem(PROGRESS_STORAGE_KEY);
+      if (raw) this.store.restore(JSON.parse(raw));
+    } catch {
+      // Corrupt or unavailable storage falls back to a fresh walkthrough.
+      // Version-1 (six-stage) saves live under a different key and are ignored.
+    }
+  }
+
+  private persistProgress(): void {
+    try {
+      localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(this.store.toProgress()));
+    } catch {
+      // The walkthrough still works when storage is unavailable.
+    }
+  }
+
+  private isWelcomeOpen(): boolean {
+    return this.welcomeDialog.hasAttribute('open');
+  }
+
+  private maybeShowWelcome(): void {
+    try {
+      if (localStorage.getItem(WELCOME_STORAGE_KEY) === 'seen') return;
+    } catch {
+      // Show the welcome when storage is unavailable.
+    }
+    const progress = this.store.toProgress();
+    this.welcomeStart.textContent =
+      progress.step > 0 || progress.visitedSteps.length > 1 || this.store.chapter === 'question'
+        ? 'Continue the tour'
+        : 'Start the tour';
+    try {
+      this.welcomeDialog.showModal();
+    } catch {
+      this.welcomeDialog.setAttribute('open', '');
+    }
+    this.welcomeStart.focus();
+  }
+
+  private dismissWelcome(): void {
+    if (this.welcomeDialog.open) {
+      this.welcomeDialog.close();
+    } else {
+      this.welcomeDialog.removeAttribute('open');
+    }
+    try {
+      localStorage.setItem(WELCOME_STORAGE_KEY, 'seen');
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+
+  private startTour(): void {
+    this.stopFollow();
+    this.dismissWelcome();
+    this.store.overview = false;
+    this.store.selectStep('document', this.store.lastStep.document);
+    this.setPanelOpen(true, { persist: true, reveal: true, focusHeading: true });
+    this.render();
+    this.panel.scrollTop = 0;
+  }
+
+  private lookAround(): void {
+    this.stopFollow();
+    this.dismissWelcome();
+    this.clearFailureSelection();
+    this.store.overview = true;
+    this.setPanelOpen(false, { persist: true });
+    this.render();
+    this.captionTitle.focus({ preventScroll: true });
   }
 
   private applyPanelState(): void {
     this.workspace.classList.toggle('panel-open', this.panelOpen);
     this.guideButton.setAttribute('aria-expanded', String(this.panelOpen));
-    this.guideButton.textContent = this.panelOpen ? '☰ Guide' : '☰ Show Guide';
+    this.guideButton.title = this.panelOpen
+      ? 'Hide the reading guide'
+      : 'Open the reading guide';
+    this.closeGuideButton.hidden = !this.panelOpen;
     this.scenePrev.hidden = this.panelOpen;
     this.sceneNext.hidden = this.panelOpen;
   }
 
-  private togglePanel(): void {
-    this.panelOpen = !this.panelOpen;
-    try {
-      localStorage.setItem('rag-library-panel', this.panelOpen ? 'open' : 'closed');
-    } catch {
-      // ignore storage errors
+  private setPanelOpen(
+    open: boolean,
+    options: { persist?: boolean; reveal?: boolean; focusHeading?: boolean; returnFocus?: boolean } = {}
+  ): void {
+    this.panelOpen = open;
+    if (options.persist !== false) {
+      try {
+        localStorage.setItem(PANEL_STORAGE_KEY, open ? 'open' : 'closed');
+      } catch {
+        // Ignore storage errors.
+      }
     }
     this.applyPanelState();
-  }
-
-  private maybeShowWelcome(): void {
-    try {
-      if (localStorage.getItem('rag-library-welcome') === 'seen') return;
-    } catch {
-      // localStorage unavailable — show the overlay anyway
-    }
-    this.welcomeOverlay.hidden = false;
-    this.welcomeStart.focus();
-  }
-
-  private dismissWelcome(): void {
-    this.welcomeOverlay.hidden = true;
-    try {
-      localStorage.setItem('rag-library-welcome', 'seen');
-    } catch {
-      // ignore storage errors
+    if (open) {
+      if (options.reveal) this.revealPanel();
+      if (options.focusHeading) this.focusStageHeading();
+    } else if (options.returnFocus) {
+      this.guideButton.focus({ preventScroll: true });
+      if (window.innerWidth < 960) {
+        this.viewport.scrollIntoView?.({ block: 'start' });
+      }
     }
   }
 
-  showPropPopover(partId: string): void {
-    const meta = PROP_CARDS[partId] ?? {
-      title: 'Library Prop',
-      description: 'This station represents one step in the Smart Library RAG flow.',
-      stageIndex: this.store.stage,
+  private revealPanel(): void {
+    if (window.innerWidth < 960) {
+      this.panel.scrollIntoView?.({ block: 'start' });
+    }
+  }
+
+  private focusStageHeading(): void {
+    this.stageTitle.focus({ preventScroll: true });
+  }
+
+  private toggleGuide(): void {
+    this.stopFollow();
+    if (this.panelOpen) {
+      this.setPanelOpen(false, { persist: true, returnFocus: true });
+    } else {
+      this.setPanelOpen(true, { persist: true, reveal: true, focusHeading: true });
+    }
+  }
+
+  private setSceneControlsDisabled(disabled: boolean): void {
+    this.overviewButton.disabled = disabled;
+    this.replayButton.disabled = disabled;
+    this.followButton.disabled = disabled;
+  }
+
+  private buildSceneState(): JourneySceneState {
+    return {
+      stepId: this.store.currentStepId(),
+      chapterId: this.store.chapter,
+      scenarioIndex: this.store.scenario,
+      selections: this.store.toggleSelections,
+      overview: this.store.overview,
     };
-    this.popoverStageIndex = meta.stageIndex;
-    this.popoverTitle.textContent = meta.title;
-    this.popoverText.textContent = meta.description;
-    this.popoverGoto.textContent = `Go to step ${meta.stageIndex + 1} →`;
-    this.popover.hidden = false;
   }
 
-  private mustQuery<T extends Element>(selector: string): T {
-    const el = document.querySelector<T>(selector);
-    if (!el) throw new Error(`Required element not found: ${selector}`);
-    return el;
+  private syncSceneState(): void {
+    this.sceneController?.applyState(this.buildSceneState());
   }
+
+  attachScene(sceneController: WalkthroughScene): void {
+    this.sceneController = sceneController;
+    this.sceneReady = true;
+    this.errorPanel.hidden = true;
+    this.viewport.classList.remove('scene-unavailable');
+    this.setSceneControlsDisabled(false);
+    this.syncSceneState();
+    this.syncFollowButton();
+  }
+
+  handleSceneError(message: string): void {
+    this.stopFollow();
+    this.sceneReady = false;
+    this.errorMessage.textContent = `${message} Every lesson still works in the reading guide. Reload the page to try the 3D view again.`;
+    this.errorPanel.hidden = false;
+    this.viewport.classList.add('scene-unavailable');
+    this.setSceneControlsDisabled(true);
+    this.panelOpen = true;
+    this.applyPanelState();
+    this.revealPanel();
+    this.focusStageHeading();
+  }
+
+  handleSceneRecovered(): void {
+    this.sceneReady = true;
+    this.errorPanel.hidden = true;
+    this.viewport.classList.remove('scene-unavailable');
+    this.setSceneControlsDisabled(false);
+    this.syncSceneState();
+    this.syncFollowButton();
+  }
+
+  /** Station meshes report their owning step — jump straight to it. */
+  goToStepById(stepId: string): void {
+    const position = getStepPosition(stepId);
+    this.goToStep(position.chapterId, position.index, { focusHeading: true });
+  }
+
+  /** The token finished its leg — Follow mode waits, then advances. */
+  handleLegSettled(): void {
+    if (this.store.follow) this.scheduleFollowAdvance();
+  }
+
+  handleCalloutAnchor(anchor: CalloutAnchor): void {
+    this.lastAnchor = anchor;
+    this.positionCallout();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Static controls and generated directories
+  // ---------------------------------------------------------------------------
 
   private bindStaticControls(): void {
-    document.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((button) => {
+    this.skipLink.addEventListener('click', (event) => {
+      event.preventDefault();
+      this.stopFollow();
+      this.setPanelOpen(true, { persist: true, reveal: true, focusHeading: true });
+    });
+
+    this.tabButtons.forEach((button, index) => {
       button.addEventListener('click', () => {
         const tab = (button.dataset.tab as WalkthroughTab) || 'story';
-        this.store.setTab(tab);
-        this.renderTabs();
+        this.activateTab(tab);
+      });
+      button.addEventListener('keydown', (event) => {
+        let nextIndex: number | null = null;
+        if (event.key === 'ArrowRight') nextIndex = (index + 1) % this.tabButtons.length;
+        if (event.key === 'ArrowLeft') {
+          nextIndex = (index - 1 + this.tabButtons.length) % this.tabButtons.length;
+        }
+        if (event.key === 'Home') nextIndex = 0;
+        if (event.key === 'End') nextIndex = this.tabButtons.length - 1;
+        if (nextIndex === null) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const nextButton = this.tabButtons[nextIndex];
+        const nextTab = (nextButton.dataset.tab as WalkthroughTab) || 'story';
+        this.activateTab(nextTab);
+        nextButton.focus();
       });
     });
 
     this.failureButton.addEventListener('click', () => {
+      this.stopFollow();
       const opening = this.failureChips.hidden;
       this.failureChips.hidden = !opening;
       this.failureButton.setAttribute('aria-expanded', String(opening));
-      if (!opening) {
-        this.store.setFailure(null);
-        this.failureDetail.hidden = true;
-        this.sceneController.setFailureHighlight(null);
-        this.renderFailureSelection();
-      }
+      if (!opening) this.clearFailureSelection();
     });
 
     this.backButton.addEventListener('click', () => {
-      this.stopAutoPlay();
-      this.store.back();
-      this.render();
+      this.stopFollow();
+      this.clearFailureSelection();
+      this.stepBy(-1, { focusHeading: true });
     });
 
     this.nextButton.addEventListener('click', () => {
-      this.stopAutoPlay();
-      this.store.next();
-      this.render();
+      this.stopFollow();
+      this.clearFailureSelection();
+      this.stepBy(1, { focusHeading: true });
     });
 
-    this.restartButton.addEventListener('click', () => {
-      this.stopAutoPlay();
-      this.store.restart();
-      this.failureChips.hidden = true;
-      this.failureDetail.hidden = true;
-      this.failureButton.setAttribute('aria-expanded', 'false');
-      this.sceneController.setFailureHighlight(null);
-      this.render();
-    });
+    this.restartButton.addEventListener('click', () => this.restartTour());
+    this.restartButton.title = 'Reset progress, quick checks, and example choices';
 
-    this.wholeLibraryButton.addEventListener('click', () => {
-      this.stopAutoPlay();
-      this.store.wholeLibrary = !this.store.wholeLibrary;
-      if (this.store.wholeLibrary) {
-        this.sceneController.showWholeLibrary();
-      } else {
-        this.sceneController.setStage(this.store.stage);
-      }
-      this.wholeLibraryButton.classList.toggle('active', this.store.wholeLibrary);
+    this.overviewButton.addEventListener('click', () => this.toggleOverview());
+    this.replayButton.addEventListener('click', () => {
+      this.stopFollow();
+      this.sceneController?.replayLeg();
     });
-
-    this.resetViewButton.addEventListener('click', () => {
-      this.sceneController.resetView();
+    this.followButton.addEventListener('click', () => {
+      if (this.store.follow) this.stopFollow();
+      else this.startFollow();
     });
-
-    this.autoPlayButton.addEventListener('click', () => {
-      if (this.store.autoPlay) {
-        this.stopAutoPlay();
-      } else {
-        this.startAutoPlay();
-      }
+    this.guideButton.addEventListener('click', () => this.toggleGuide());
+    this.closeGuideButton.addEventListener('click', () => {
+      this.stopFollow();
+      this.setPanelOpen(false, { persist: true, returnFocus: true });
     });
-
-    this.guideButton.addEventListener('click', () => this.togglePanel());
 
     this.scenePrev.addEventListener('click', () => {
-      this.stopAutoPlay();
-      this.store.back();
-      this.render();
+      this.stopFollow();
+      this.clearFailureSelection();
+      this.stepBy(-1, { focusHeading: false });
     });
     this.sceneNext.addEventListener('click', () => {
-      this.stopAutoPlay();
-      this.store.next();
-      this.render();
+      this.stopFollow();
+      this.clearFailureSelection();
+      this.stepBy(1, { focusHeading: false });
     });
 
-    this.popoverClose.addEventListener('click', () => {
-      this.popover.hidden = true;
+    this.welcomeStart.addEventListener('click', () => this.startTour());
+    this.welcomeSkip.addEventListener('click', () => this.lookAround());
+    this.welcomeDialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      this.lookAround();
     });
-
-    this.popoverGoto.addEventListener('click', () => {
-      this.popover.hidden = true;
-      this.stopAutoPlay();
-      this.store.selectStage(this.popoverStageIndex);
-      this.render();
-    });
-
-    this.welcomeStart.addEventListener('click', () => this.dismissWelcome());
-    this.welcomeSkip.addEventListener('click', () => this.dismissWelcome());
 
     this.scenarioToggle.addEventListener('click', () => {
+      this.stopFollow();
       const collapsed = this.scenarioCard.classList.toggle('collapsed');
       this.scenarioToggle.setAttribute('aria-expanded', String(!collapsed));
     });
-    this.welcomeOverlay.addEventListener('click', (event) => {
-      if (event.target === this.welcomeOverlay) this.dismissWelcome();
+
+    this.completionReviewButton.addEventListener('click', () => {
+      this.completionDismissed = true;
+      this.renderCompletion();
+      this.panel.scrollTop = 0;
+      this.focusStageHeading();
+    });
+    this.completionRestartButton.addEventListener('click', () => this.restartTour());
+
+    this.errorReloadButton.addEventListener('click', () => window.location.reload());
+    this.errorGuideButton.addEventListener('click', () => {
+      this.setPanelOpen(true, { persist: true, reveal: true, focusHeading: true });
+    });
+
+    this.panel.addEventListener('pointerdown', () => {
+      if (this.store.follow) this.stopFollow();
+    });
+    this.panel.addEventListener('focusin', () => {
+      if (this.store.follow) this.stopFollow();
+    });
+    this.viewport.addEventListener('pointerdown', (event) => {
+      if (this.store.follow && event.target !== this.followButton) this.stopFollow();
+    });
+    this.viewport.addEventListener('pointerenter', () => {
+      if (this.store.follow) this.stopFollow();
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.stopFollow();
     });
 
     document.addEventListener('keydown', (event) => {
-      const tag = (event.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (!this.welcomeOverlay.hidden) {
-        if (event.key === 'Escape') this.dismissWelcome();
-        if (event.key === 'Enter' && document.activeElement === this.welcomeOverlay) {
-          this.dismissWelcome();
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (this.isWelcomeOpen()) return;
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+
+      const key = event.key;
+      if (key === 'Escape') {
+        if (this.panelOpen) {
+          this.stopFollow();
+          this.setPanelOpen(false, { persist: true, returnFocus: true });
         }
         return;
       }
-      if (event.key === 'ArrowLeft') {
-        this.stopAutoPlay();
-        this.store.back();
+      if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        if (target?.closest('[role="tab"]')) return;
+        const delta = key === 'ArrowRight' ? 1 : -1;
+        const before = this.store.currentStepId();
+        if (delta > 0) this.store.next();
+        else this.store.back();
+        if (this.store.currentStepId() === before) return;
+        event.preventDefault();
+        this.stopFollow();
+        this.clearFailureSelection();
         this.render();
-      } else if (event.key === 'ArrowRight') {
-        this.stopAutoPlay();
-        this.store.next();
-        this.render();
-      } else if (/^[1-6]$/.test(event.key)) {
-        this.stopAutoPlay();
-        this.store.selectStage(Number(event.key) - 1);
-        this.render();
-      } else if (event.key.toLowerCase() === 'r') {
-        this.sceneController.resetView();
-      } else if (event.key.toLowerCase() === 'b') {
-        this.togglePanel();
-      } else if (event.key === 'Escape') {
-        if (!this.welcomeOverlay.hidden) {
-          this.dismissWelcome();
-        } else {
-          this.popover.hidden = true;
-        }
+        if (this.panelOpen) this.focusStageHeading();
+        return;
       }
+      if (/^[1-4]$/.test(key)) {
+        const index = Number(key) - 1;
+        const step = getChapter(this.store.chapter).steps[index];
+        if (!step) return;
+        event.preventDefault();
+        this.stopFollow();
+        this.clearFailureSelection();
+        this.goToStep(this.store.chapter, index, { focusHeading: true });
+        return;
+      }
+      if (key.toLowerCase() === 'r') {
+        this.sceneController?.resetCamera();
+      } else if (key.toLowerCase() === 'g' || key.toLowerCase() === 'b') {
+        this.toggleGuide();
+      }
+    });
+
+    window.addEventListener('resize', () => this.positionCallout());
+  }
+
+  private buildScenarioPicker(): void {
+    this.scenarioPicker.replaceChildren();
+    SCENARIOS.forEach((scenario, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = scenario.name;
+      button.dataset.scenarioIndex = String(index);
+      button.addEventListener('click', () => this.selectScenario(index));
+      this.scenarioPicker.append(button);
     });
   }
 
-  private startAutoPlay(): void {
-    this.store.autoPlay = true;
-    this.autoPlayButton.setAttribute('aria-pressed', 'true');
-    this.autoPlayButton.classList.add('active');
-    this.autoPlayButton.textContent = 'Pause Tour';
-    this.autoPlayTimer = window.setInterval(() => {
-      const next = (this.store.stage + 1) % RAG_STAGES.length;
-      this.store.selectStage(next);
-      this.render();
-    }, 5500);
+  private buildStationDirectory(): void {
+    this.stationList.replaceChildren();
+    const ordered = Object.values(STATION_CARDS).sort((a, b) => {
+      const posA = getStepPosition(a.stepId);
+      const posB = getStepPosition(b.stepId);
+      return globalStepIndex(posA.chapterId, posA.index) - globalStepIndex(posB.chapterId, posB.index);
+    });
+    ordered.forEach((meta) => {
+      const item = document.createElement('li');
+      const title = document.createElement('strong');
+      title.textContent = meta.title;
+      const description = document.createElement('p');
+      description.textContent = meta.description;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'station-link';
+      button.textContent = 'Jump to this step';
+      button.setAttribute('aria-label', `Jump to ${meta.title}`);
+      button.addEventListener('click', () => {
+        this.stopFollow();
+        this.clearFailureSelection();
+        this.goToStepById(meta.stepId);
+      });
+      item.append(title, description, button);
+      this.stationList.append(item);
+    });
   }
 
-  private stopAutoPlay(): void {
-    this.store.autoPlay = false;
-    this.autoPlayButton.setAttribute('aria-pressed', 'false');
-    this.autoPlayButton.classList.remove('active');
-    this.autoPlayButton.textContent = 'Auto-Play Tour';
-    if (this.autoPlayTimer !== null) {
-      window.clearInterval(this.autoPlayTimer);
-      this.autoPlayTimer = null;
+  // ---------------------------------------------------------------------------
+  // Step, scenario, toggle, quiz, and failure rendering
+  // ---------------------------------------------------------------------------
+
+  private activateTab(tab: WalkthroughTab): void {
+    this.stopFollow();
+    this.store.setTab(tab);
+    this.renderTabs();
+    this.persistProgress();
+  }
+
+  private selectScenario(index: number): void {
+    this.stopFollow();
+    this.clearFailureSelection();
+    this.store.selectScenario(index);
+    this.render();
+  }
+
+  private goToStep(
+    chapterId: ChapterId,
+    stepIndex: number,
+    options: { resetScroll?: boolean; focusHeading?: boolean } = {}
+  ): void {
+    this.store.selectStep(chapterId, stepIndex);
+    this.render();
+    if (options.resetScroll !== false) {
+      this.panel.scrollTop = 0;
+      if (this.panelOpen) this.revealPanel();
     }
+    if (options.focusHeading && this.panelOpen) {
+      this.focusStageHeading();
+    }
+  }
+
+  private stepBy(
+    delta: number,
+    options: { resetScroll?: boolean; focusHeading?: boolean } = {}
+  ): void {
+    const before = this.store.currentStepId();
+    if (delta > 0) {
+      if (this.store.chapter === 'question' && this.store.step === 3) {
+        this.finishTour();
+        return;
+      }
+      this.store.next();
+    } else {
+      this.store.back();
+    }
+    if (this.store.currentStepId() === before) return;
+    this.clearFailureSelection();
+    this.render();
+    if (options.resetScroll !== false) {
+      this.panel.scrollTop = 0;
+      if (this.panelOpen) this.revealPanel();
+    }
+    if (options.focusHeading && this.panelOpen) this.focusStageHeading();
+  }
+
+  private toggleOverview(): void {
+    if (!this.sceneReady) return;
+    this.stopFollow();
+    this.clearFailureSelection();
+    this.store.overview = !this.store.overview;
+    this.render();
+  }
+
+  private renderChapterNav(): void {
+    this.chapterNav.replaceChildren();
+    JOURNEY_CHAPTERS.forEach((chapter, chapterIndex) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = `${chapterIndex + 1} · ${chapter.id === 'document' ? "Document's journey" : "Question's journey"}`;
+      button.dataset.chapterId = chapter.id;
+      button.title = chapter.subtitle;
+      button.addEventListener('click', () => {
+        this.stopFollow();
+        this.clearFailureSelection();
+        this.store.selectChapter(chapter.id);
+        this.render();
+      });
+      this.chapterNav.append(button);
+    });
+  }
+
+  private renderChapterNavState(): void {
+    this.chapterNav.querySelectorAll<HTMLButtonElement>('button').forEach((button) => {
+      const active = button.dataset.chapterId === this.store.chapter;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+      if (active) button.setAttribute('aria-current', 'true');
+      else button.removeAttribute('aria-current');
+      const chapterObj = JOURNEY_CHAPTERS.find((c) => c.id === button.dataset.chapterId);
+      const visited = Boolean(
+        chapterObj?.steps.some((s) => this.store.visitedSteps.has(s.id))
+      );
+      button.classList.toggle('visited', visited);
+    });
   }
 
   private renderStageNav(): void {
     this.stageNav.replaceChildren();
-    RAG_STAGES.forEach((stage, index) => {
+    const chapter = getChapter(this.store.chapter);
+    chapter.steps.forEach((step, index) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = String(index + 1);
-      button.setAttribute('aria-label', `Go to stage ${index + 1}: ${stage.title}`);
+      button.title = step.title;
+      button.setAttribute('aria-label', `Go to step ${index + 1}: ${step.title}`);
+      button.dataset.stepId = step.id;
       button.addEventListener('click', () => {
-        this.stopAutoPlay();
-        this.store.selectStage(index);
-        this.render();
+        this.stopFollow();
+        this.clearFailureSelection();
+        this.goToStep(this.store.chapter, index, { focusHeading: true });
       });
       this.stageNav.append(button);
     });
   }
 
   private renderStageNavState(): void {
-    this.stageNav.querySelectorAll('button').forEach((btn, i) => {
-      const visited = this.visitedStages.has(i);
-      btn.classList.toggle('visited', visited);
-      if (!btn.classList.contains('active')) {
-        btn.textContent = visited ? '✓' : String(i + 1);
+    const chapter = getChapter(this.store.chapter);
+    this.stageNav.querySelectorAll<HTMLButtonElement>('button').forEach((button) => {
+      const stepId = button.dataset.stepId;
+      const stepIndex = chapter.steps.findIndex((s) => s.id === stepId);
+      const isActive = stepId === this.store.currentStepId();
+      const visited = stepId ? this.store.visitedSteps.has(stepId) : false;
+      button.classList.toggle('visited', visited);
+      button.classList.toggle('active', isActive);
+      button.textContent = isActive ? String(stepIndex + 1) : visited ? '✓' : String(stepIndex + 1);
+      if (isActive) button.setAttribute('aria-current', 'step');
+      else button.removeAttribute('aria-current');
+      const step = chapter.steps[stepIndex];
+      if (step) {
+        button.setAttribute(
+          'aria-label',
+          `Go to step ${stepIndex + 1}: ${step.title}${visited ? ' (visited)' : ''}`
+        );
       }
     });
   }
@@ -328,61 +692,104 @@ export class WalkthroughUI {
       button.type = 'button';
       button.dataset.failureId = chip.id;
       button.textContent = chip.label;
-      button.addEventListener('click', () => {
-        this.stopAutoPlay();
-        this.store.setFailure(chip.id);
-        if (this.store.activeFailure) {
-          this.store.selectStage(chip.stageIndex);
-          this.failureDetail.textContent = chip.detail;
-          this.failureDetail.hidden = false;
-          this.render();
-          this.sceneController.setFailureHighlight(chip.partId);
-        } else {
-          this.failureDetail.hidden = true;
-          this.sceneController.setFailureHighlight(null);
-        }
-        this.renderFailureSelection();
-      });
+      button.setAttribute('aria-pressed', 'false');
+      button.addEventListener('click', () => this.handleFailureChip(chip));
       this.failureChips.append(button);
     });
   }
 
+  private handleFailureChip(chip: FailureChipMeta): void {
+    this.stopFollow();
+    if (this.store.activeFailure === chip.id) {
+      this.store.setFailure(chip.id);
+      this.failureDetail.hidden = true;
+      this.renderFailureSelection();
+      return;
+    }
+
+    this.store.clearFailure();
+    this.store.setFailure(chip.id);
+    this.store.applyToggleOverrides(chip.stepId, chip.toggleOverrides);
+    const position = getStepPosition(chip.stepId);
+    this.store.selectStep(position.chapterId, position.index);
+    this.failureDetail.textContent = chip.detail;
+    this.failureDetail.hidden = false;
+    this.render();
+    this.renderFailureSelection();
+    this.failureDetail.focus({ preventScroll: true });
+    this.failureDetail.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  private clearFailureSelection(): void {
+    this.store.clearFailure();
+    this.failureDetail.hidden = true;
+    this.renderFailureSelection();
+  }
+
   private renderFailureSelection(): void {
-    this.failureChips.querySelectorAll<HTMLButtonElement>('button').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.failureId === this.store.activeFailure);
+    this.failureChips.querySelectorAll<HTMLButtonElement>('button').forEach((button) => {
+      const active = button.dataset.failureId === this.store.activeFailure;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
     });
   }
 
   private renderTabs(): void {
-    document.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((button) => {
+    this.tabButtons.forEach((button) => {
       const active = button.dataset.tab === this.store.tab;
       button.classList.toggle('active', active);
       button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
     });
-    document.querySelectorAll<HTMLElement>('.tab-panel').forEach((panel) => {
+    this.tabPanels.forEach((panel) => {
       panel.hidden = panel.id !== `tab-${this.store.tab}`;
     });
   }
 
   private renderScenario(): void {
-    const scenario = SCENARIOS[0];
+    const scenario = SCENARIOS[this.store.scenario] ?? SCENARIOS[0];
+    const stepId = this.store.currentStepId();
+    this.scenarioPicker.querySelectorAll<HTMLButtonElement>('button').forEach((button, index) => {
+      const active = index === this.store.scenario;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
     this.scenarioQuestion.textContent = scenario.question;
-    this.scenarioStageNote.textContent = scenario.stageNotes[this.store.stage] ?? '';
-    this.scenarioAnswer.textContent = scenario.answer;
+    this.scenarioStageNote.textContent = scenario.stepNotes[stepId] ?? '';
+    const selections = this.store.toggleSelections[stepId] ?? [];
+    const outcome = getScenarioOutcome(scenario, stepId, selections);
+    this.scenarioAnswer.textContent = outcome.answer;
+    this.scenarioAnswer.dataset.tone = outcome.tone;
+  }
+
+  private renderFlow(): void {
+    const stepId = this.store.currentStepId();
+    const flow = getStepFlow(stepId, this.store.toggleSelections[stepId] ?? []);
+    this.flowIn.textContent = flow.input;
+    this.flowAction.textContent = flow.action;
+    this.flowOutput.textContent = flow.output;
   }
 
   private renderToggles(): void {
-    const stageIndex = this.store.stage;
-    const stage = RAG_STAGES[stageIndex];
-    const selections = this.store.toggleSelections[stageIndex] ?? [0];
+    const stepId = this.store.currentStepId();
+    const step = this.store.currentStep();
+    const selections = this.store.toggleSelections[stepId] ?? [];
 
     this.toggles.replaceChildren();
     const effects: string[] = [];
 
-    stage.toggleGroups.forEach((group, groupIndex) => {
+    if (step.toggleGroups.length === 0) {
+      const note = document.createElement('p');
+      note.className = 'toggle-note';
+      note.textContent = 'No choices on this stop — just watch the token travel.';
+      this.toggles.append(note);
+      this.toggleEffect.textContent = '';
+      return;
+    }
+
+    step.toggleGroups.forEach((group, groupIndex) => {
       const row = document.createElement('div');
       row.className = 'toggle-group';
-
       const label = document.createElement('span');
       label.className = 'toggle-label';
       label.textContent = `${group.label}:`;
@@ -396,11 +803,25 @@ export class WalkthroughUI {
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = option.label;
-        button.classList.toggle('active', optionIndex === selected);
+        button.dataset.groupIndex = String(groupIndex);
+        button.dataset.optionIndex = String(optionIndex);
+        const active = optionIndex === selected;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
         button.addEventListener('click', () => {
-          this.store.setToggle(stageIndex, groupIndex, optionIndex);
+          this.stopFollow();
+          this.clearFailureSelection();
+          this.store.setToggle(stepId, groupIndex, optionIndex);
           this.renderToggles();
-          this.sceneController.setStageToggles(stageIndex, this.store.toggleSelections[stageIndex]);
+          this.renderScenario();
+          this.renderFlow();
+          this.persistProgress();
+          this.syncSceneState();
+          this.toggles
+            .querySelector<HTMLButtonElement>(
+              `button[data-group-index="${groupIndex}"][data-option-index="${optionIndex}"]`
+            )
+            ?.focus({ preventScroll: true });
         });
         row.append(button);
       });
@@ -409,15 +830,19 @@ export class WalkthroughUI {
     });
 
     this.toggleEffect.textContent = effects.join(' ');
-    this.sceneController.setStageToggles(stageIndex, selections);
   }
 
   private renderQuiz(): void {
-    const stageIndex = this.store.stage;
-    const quiz = STAGE_QUIZZES[stageIndex];
-    const chosen = this.store.quizAnswers[stageIndex];
+    const stepId = this.store.currentStepId();
+    const quiz = STEP_QUIZZES[stepId];
+    const chosen = this.store.quizAnswers[stepId];
 
     this.quizBox.replaceChildren();
+    if (!quiz) {
+      this.quizFeedback.textContent = '';
+      this.quizFeedback.className = 'quiz-feedback';
+      return;
+    }
     const heading = document.createElement('strong');
     heading.textContent = `Quick check: ${quiz.question}`;
     this.quizBox.append(heading);
@@ -426,14 +851,25 @@ export class WalkthroughUI {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = option;
+      const isCorrect = optionIndex === quiz.correctIndex;
+      const isChosen = optionIndex === chosen;
+      button.setAttribute('aria-pressed', String(isChosen));
       if (chosen !== undefined) {
-        if (optionIndex === chosen) {
-          button.classList.add(optionIndex === quiz.correctIndex ? 'correct' : 'incorrect');
-        }
+        if (isCorrect) button.classList.add('correct');
+        if (isChosen) button.classList.add(isCorrect ? 'chosen-correct' : 'incorrect');
+        let accessibleLabel = option;
+        if (isCorrect) accessibleLabel += ' — correct answer';
+        if (isChosen && !isCorrect) accessibleLabel += ' — your answer';
+        button.setAttribute('aria-label', accessibleLabel);
       }
       button.addEventListener('click', () => {
-        this.store.setQuizAnswer(stageIndex, optionIndex);
+        this.stopFollow();
+        this.store.setQuizAnswer(stepId, optionIndex);
         this.renderQuiz();
+        this.persistProgress();
+        this.quizBox
+          .querySelectorAll<HTMLButtonElement>('button')
+          [optionIndex]?.focus({ preventScroll: true });
       });
       this.quizBox.append(button);
     });
@@ -450,85 +886,314 @@ export class WalkthroughUI {
     }
   }
 
-  render(): void {
-    const index = this.store.stage;
-    const stage = RAG_STAGES[index];
-
-    this.stageTag.textContent = `Stage ${index + 1} of ${projectConfig.stageCount}`;
-    this.wingTag.textContent = stage.wingLabel;
-    this.wingTag.className = `wing-tag wing-${stage.wing}`;
-
-    const wingNames: Record<string, string> = { overview: 'Whole Library', prep: 'Prep Room', reading: 'Reading Room' };
-    if (this.store.wholeLibrary) {
-      this.captionWing.textContent = 'Whole Library';
-      this.captionWing.className = 'caption-wing wing-overview';
-      this.captionStage.textContent = 'Overview';
-      this.captionTitle.textContent = 'Explore the Smart Library';
-      this.captionQuestion.textContent = 'Drag to orbit · click any station to learn';
-    } else {
-      this.captionWing.textContent = wingNames[stage.wing] ?? stage.wingLabel;
-      this.captionWing.className = `caption-wing wing-${stage.wing}`;
-      this.captionStage.textContent = `Stage ${index + 1} of ${projectConfig.stageCount}`;
-      this.captionTitle.textContent = stage.title;
-      this.captionQuestion.textContent = stage.question;
-    }
-
-    this.stageTitle.textContent = stage.title;
-    this.stageQuestion.textContent = stage.question;
-    this.storyText.textContent = stage.summary;
-    this.flowIn.textContent = stage.flow.input;
-    this.flowAction.textContent = stage.flow.action;
-    this.flowOutput.textContent = stage.flow.output;
-
+  private renderTerms(): void {
+    const step = this.store.currentStep();
     this.termsList.replaceChildren(
-      ...stage.terms.map((term) => {
+      ...step.terms.map((term) => {
         const li = document.createElement('li');
-        li.textContent = term;
+        const name = document.createElement('strong');
+        name.textContent = term;
+        const definition = document.createElement('span');
+        definition.className = 'term-definition';
+        definition.textContent = GLOSSARY[term] ?? 'A key term used in this step.';
+        li.append(name, definition);
         return li;
       })
     );
+  }
+
+  private renderCompletion(): void {
+    const isLast = this.store.chapter === 'question' && this.store.step === 3;
+    const show = this.store.completed && isLast && !this.completionDismissed;
+    this.completionCard.hidden = !show;
+    if (!show) return;
+
+    const visited = this.store.visitedSteps.size;
+    this.completionSummary.textContent =
+      visited === JOURNEY_STEPS.length
+        ? 'You visited every stop on both journeys. You can revisit any step, retry a quick check, or start over.'
+        : `You reached the end after visiting ${visited} of ${JOURNEY_STEPS.length} stops. Use the chapter switcher and numbered steps to revisit anything you skipped.`;
+
+    let answered = 0;
+    let correct = 0;
+    let total = 0;
+    for (const step of JOURNEY_STEPS) {
+      const quiz = STEP_QUIZZES[step.id];
+      if (!quiz) continue;
+      total += 1;
+      const answer = this.store.quizAnswers[step.id];
+      if (answer === undefined) continue;
+      answered += 1;
+      if (answer === quiz.correctIndex) correct += 1;
+    }
+    const notTried = total - answered;
+    this.completionScore.textContent =
+      answered === 0
+        ? `Quick checks: none tried yet (${notTried} available).`
+        : `Quick checks: ${correct} of ${answered} answered correctly · ${notTried} not tried yet.`;
+  }
+
+  private finishTour(): void {
+    this.stopFollow();
+    this.clearFailureSelection();
+    this.store.completeTour();
+    this.completionDismissed = false;
+    this.setPanelOpen(true, { persist: true });
+    this.render();
+    this.completionCard.scrollIntoView?.({ block: 'center' });
+    this.completionCard.focus({ preventScroll: true });
+  }
+
+  private restartTour(): void {
+    this.stopFollow();
+    this.store.restart();
+    this.completionDismissed = false;
+    this.failureChips.hidden = true;
+    this.failureButton.setAttribute('aria-expanded', 'false');
+    this.failureDetail.hidden = true;
+    this.scenarioCard.classList.remove('collapsed');
+    this.scenarioToggle.setAttribute('aria-expanded', 'true');
+    this.render();
+    this.panel.scrollTop = 0;
+    if (this.panelOpen) this.focusStageHeading();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Follow mode
+  // ---------------------------------------------------------------------------
+
+  private startFollow(): void {
+    if (!this.sceneReady) return;
+    this.clearFailureSelection();
+    this.store.follow = true;
+    this.syncFollowButton();
+    this.scheduleFollowAdvance();
+  }
+
+  private stopFollow(): void {
+    this.store.follow = false;
+    this.followToken += 1;
+    if (this.followTimer !== null) {
+      window.clearTimeout(this.followTimer);
+      this.followTimer = null;
+    }
+    this.syncFollowButton();
+  }
+
+  private syncFollowButton(): void {
+    const on = this.store.follow;
+    this.followButton.textContent = on ? 'Pause' : 'Follow';
+    this.followButton.setAttribute('aria-pressed', String(on));
+    this.followButton.classList.toggle('active', on);
+    this.followButton.title = on
+      ? 'Pause the automatic follow-along'
+      : 'Follow the tour automatically';
+    this.followButton.setAttribute(
+      'aria-label',
+      on ? 'Pause following the tour' : 'Follow the tour automatically'
+    );
+  }
+
+  private scheduleFollowAdvance(): void {
+    if (!this.store.follow) return;
+    this.followToken += 1;
+    const token = this.followToken;
+    if (this.followTimer !== null) window.clearTimeout(this.followTimer);
+    this.followTimer = window.setTimeout(() => {
+      this.followTimer = null;
+      if (!this.store.follow || token !== this.followToken) return;
+      const before = this.store.currentStepId();
+      if (this.store.chapter === 'question' && this.store.step === 3) {
+        this.stopFollow();
+        this.finishTour();
+        return;
+      }
+      this.store.next();
+      // next() clears follow for manual navigation; re-arm it for auto-advance.
+      this.store.follow = true;
+      if (this.store.currentStepId() === before) {
+        this.stopFollow();
+        return;
+      }
+      this.clearFailureSelection();
+      this.render();
+    }, FOLLOW_DWELL_MS);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Callout positioning
+  // ---------------------------------------------------------------------------
+
+  private positionCallout(): void {
+    const stepId = this.store.currentStepId();
+    const step = this.store.currentStep();
+    const show =
+      this.sceneReady &&
+      !this.store.overview &&
+      this.lastAnchor?.visible === true &&
+      !this.isWelcomeOpen();
+
+    if (!show) {
+      this.callout.hidden = true;
+      this.lastCalloutStep = null;
+      return;
+    }
+
+    if (this.lastCalloutStep !== stepId) {
+      this.lastCalloutStep = stepId;
+      this.calloutLabel.textContent = `${this.store.chapter === 'document' ? 'Part 1' : 'Part 2'} · Step ${step.index + 1} — ${step.title}`;
+      this.calloutText.textContent = step.callout;
+    }
+
+    const rect = this.viewport.getBoundingClientRect();
+    const anchor = this.lastAnchor!;
+    const calloutWidth = Math.min(this.callout.offsetWidth || 280, rect.width - CALLOUT_MARGIN * 2);
+    let x = anchor.x - calloutWidth / 2;
+    x = Math.max(CALLOUT_MARGIN, Math.min(x, rect.width - calloutWidth - CALLOUT_MARGIN));
+    const estimatedHeight = this.callout.offsetHeight || 90;
+    // Sit above the token by default; flip below when there is no room.
+    let y = anchor.y - estimatedHeight - 18;
+    let below = false;
+    if (y < CALLOUT_MARGIN) {
+      y = anchor.y + 18;
+      below = true;
+    }
+    y = Math.max(CALLOUT_MARGIN, Math.min(y, rect.height - estimatedHeight - CALLOUT_MARGIN));
+
+    this.callout.style.left = `${x}px`;
+    this.callout.style.top = `${y}px`;
+    this.callout.classList.toggle('below', below);
+    this.callout.hidden = false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Main render
+  // ---------------------------------------------------------------------------
+
+  render(): void {
+    const chapter = getChapter(this.store.chapter);
+    const step = this.store.currentStep();
+    const stepIndex = step.index;
+    const chapterIndex = JOURNEY_CHAPTERS.findIndex((c) => c.id === this.store.chapter);
+    const stepChanged = this.lastRenderedStep !== step.id;
+    const overviewChanged = this.lastRenderedOverview !== this.store.overview;
+    this.lastRenderedStep = step.id;
+    this.lastRenderedOverview = this.store.overview;
+    this.store.visitStep(step.id);
+
+    const globalIndex = globalStepIndex(this.store.chapter, stepIndex);
+    const wingNames: Record<ChapterId, string> = {
+      document: "Document's journey",
+      question: "Question's journey",
+    };
+    const partLabel = `Part ${chapterIndex + 1} · Step ${stepIndex + 1} of ${chapter.steps.length}`;
+
+    this.stageTag.textContent = partLabel;
+    this.wingTag.textContent = wingNames[this.store.chapter];
+    this.wingTag.className = `wing-tag wing-${this.store.chapter}`;
+    this.panel.dataset.wing = this.store.chapter;
+
+    // Part 2 assumes the demo document is already indexed — say so plainly.
+    this.chapterNote.hidden = !(
+      this.store.chapter === 'question' && !this.store.visitedSteps.has('doc-store')
+    );
+    if (!this.chapterNote.hidden) {
+      this.chapterNote.textContent =
+        'Part 2 assumes the demo document is already indexed in the cabinet — the stored chunk cards are waiting for the question.';
+    }
+
+    if (this.store.overview) {
+      this.captionWing.textContent = 'Whole Library';
+      this.captionWing.className = 'caption-wing wing-overview';
+      this.captionStage.textContent = 'Overview';
+      this.captionTitle.textContent = 'Two journeys, one library';
+      this.captionQuestion.textContent = 'Teal = the document’s journey · Amber = the question’s journey';
+    } else {
+      this.captionWing.textContent = wingNames[this.store.chapter];
+      this.captionWing.className = `caption-wing wing-${this.store.chapter}`;
+      this.captionStage.textContent = partLabel;
+      this.captionTitle.textContent = step.title;
+      this.captionQuestion.textContent = step.question;
+    }
+
+    this.stageTitle.textContent = step.title;
+    this.stageQuestion.textContent = step.question;
+    this.storyText.textContent = step.summary;
+    this.renderFlow();
+    this.watchoutText.textContent = step.watchout;
+    this.renderTerms();
+
     this.prosList.replaceChildren(
-      ...stage.tradeoffs.pros.map((item) => {
+      ...step.tradeoffs.pros.map((item) => {
         const li = document.createElement('li');
         li.textContent = item;
         return li;
       })
     );
     this.consList.replaceChildren(
-      ...stage.tradeoffs.cons.map((item) => {
+      ...step.tradeoffs.cons.map((item) => {
         const li = document.createElement('li');
         li.textContent = item;
         return li;
       })
     );
 
-    this.watchoutText.textContent = stage.watchout;
-
-    this.stageNav.querySelectorAll('button').forEach((btn, i) => {
-      btn.classList.toggle('active', i === index);
-      if (i === index) btn.textContent = String(i + 1);
-    });
-    this.visitedStages.add(index);
+    if (this.lastRenderedChapter !== this.store.chapter) {
+      this.lastRenderedChapter = this.store.chapter;
+      this.renderStageNav();
+    }
+    this.renderChapterNavState();
     this.renderStageNavState();
-    this.progressFill.style.width = `${((index + 1) / RAG_STAGES.length) * 100}%`;
-    this.panel.dataset.wing = stage.wing;
-    this.panel.scrollTop = 0;
+    this.progressFill.style.width = `${((globalIndex + 1) / JOURNEY_STEPS.length) * 100}%`;
 
-    this.backButton.disabled = index === 0;
-    this.nextButton.disabled = index === RAG_STAGES.length - 1;
-    this.scenePrev.disabled = index === 0;
-    this.sceneNext.disabled = index === RAG_STAGES.length - 1;
-    this.nextButton.textContent = index === 0 ? 'Start the Tour →' : 'Next →';
-    this.wholeLibraryButton.classList.toggle('active', this.store.wholeLibrary);
+    const onLastStep = stepIndex === chapter.steps.length - 1;
+    const handoff = this.store.chapter === 'document' && onLastStep;
+    const tourDone = this.store.chapter === 'question' && onLastStep;
+    this.backButton.disabled = chapterIndex === 0 && stepIndex === 0;
+    this.nextButton.disabled = false;
+    this.nextButton.textContent = tourDone
+      ? this.store.completed
+        ? 'View summary ✓'
+        : 'Finish tour ✓'
+      : handoff
+        ? 'Now follow a question →'
+        : stepIndex === 0 && chapterIndex === 0
+          ? 'Start the Tour →'
+          : 'Next →';
+    this.scenePrev.disabled = chapterIndex === 0 && stepIndex === 0;
+    this.sceneNext.disabled = tourDone;
+    this.overviewButton.classList.toggle('active', this.store.overview);
+    this.overviewButton.setAttribute('aria-pressed', String(this.store.overview));
 
     this.renderTabs();
     this.renderScenario();
     this.renderToggles();
     this.renderQuiz();
     this.renderFailureSelection();
+    this.renderCompletion();
+    this.syncFollowButton();
+    this.positionCallout();
 
-    if (!this.store.wholeLibrary) {
-      this.sceneController.setStage(index);
+    if (this.sceneReady) {
+      this.syncSceneState();
     }
+
+    if (stepChanged || overviewChanged) {
+      this.liveAnnouncement.textContent = this.store.overview
+        ? 'Whole Library overview. Both journeys are visible — teal for the document, amber for the question.'
+        : `${partLabel}: ${step.title}. ${step.question}`;
+    }
+
+    this.persistProgress();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Helpers
+  // ---------------------------------------------------------------------------
+
+  private mustQuery<T extends Element>(selector: string): T {
+    const el = document.querySelector<T>(selector);
+    if (!el) throw new Error(`Required element not found: ${selector}`);
+    return el;
   }
 }

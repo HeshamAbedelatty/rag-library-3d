@@ -99,20 +99,25 @@ export function deskLamp(scale = 1): THREE.Group {
   return group;
 }
 
-export function cardText(text: string, width = 2.4, height = 0.72): THREE.Sprite {
+export function cardText(
+  text: string,
+  width = 2.4,
+  height = 0.72,
+  options: { bg?: string; fg?: string; font?: string } = {}
+): THREE.Sprite {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 160;
   const context = canvas.getContext('2d');
   if (!context) return new THREE.Sprite();
-  context.fillStyle = '#fffdf7';
+  context.fillStyle = options.bg ?? '#fffdf7';
   context.roundRect(8, 8, 496, 144, 26);
   context.fill();
   context.strokeStyle = '#e3d7c3';
   context.lineWidth = 5;
   context.stroke();
-  context.fillStyle = '#292524';
-  context.font = '600 34px system-ui';
+  context.fillStyle = options.fg ?? '#292524';
+  context.font = options.font ?? '600 34px system-ui';
   context.textAlign = 'center';
   context.textBaseline = 'middle';
   context.fillText(text, 256, 80);
@@ -121,4 +126,36 @@ export function cardText(text: string, width = 2.4, height = 0.72): THREE.Sprite
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true }));
   sprite.scale.set(width, height, 1);
   return sprite;
+}
+
+/** Small floating label used for station badges and rank markers. */
+export function badgeText(text: string, color = '#0f766e'): THREE.Sprite {
+  const sprite = cardText(text, 1.1, 0.55, {
+    bg: '#fffdf7',
+    fg: color,
+    font: '800 44px system-ui',
+  });
+  return sprite;
+}
+
+/** Dispose geometries, materials, and textures when rebuilding labels. */
+export function disposeTree(root: THREE.Object3D): void {
+  root.traverse((object) => {
+    if (object instanceof THREE.Mesh || object instanceof THREE.Sprite) {
+      const mesh = object as THREE.Mesh;
+      mesh.geometry?.dispose?.();
+      const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
+      if (Array.isArray(material)) {
+        material.forEach((m) => {
+          m.dispose();
+          const map = (m as THREE.MeshStandardMaterial).map;
+          map?.dispose?.();
+        });
+      } else if (material) {
+        material.dispose();
+        const map = (material as THREE.MeshStandardMaterial).map;
+        map?.dispose?.();
+      }
+    }
+  });
 }

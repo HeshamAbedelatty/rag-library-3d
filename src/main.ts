@@ -1,6 +1,5 @@
 import './styles/main.css';
 import { projectConfig } from './projectConfig';
-import { LibrarySceneController } from './scene/LibrarySceneController';
 import { WalkthroughStore } from './state/walkthroughStore';
 import { WalkthroughUI } from './ui/WalkthroughUI';
 
@@ -9,25 +8,33 @@ document.documentElement.dir = projectConfig.direction;
 
 const canvas = document.querySelector<HTMLCanvasElement>('#library-canvas');
 const viewport = document.querySelector<HTMLElement>('#scene-viewport');
-const errorPanel = document.querySelector<HTMLElement>('#webgl-error');
-if (!canvas || !viewport || !errorPanel) {
-  throw new Error('Required application elements not found');
+if (!canvas || !viewport) {
+  throw new Error('Required scene elements not found');
 }
 
 const store = new WalkthroughStore();
-let ui: WalkthroughUI | null = null;
+const ui = new WalkthroughUI(store);
+let sceneAttached = false;
 
-const sceneController = new LibrarySceneController(canvas, viewport, {
-  onError: (message) => {
-    errorPanel.hidden = false;
-    errorPanel.textContent = `${message} You can still read the complete walkthrough on the left.`;
-  },
-  onRecovered: () => {
-    errorPanel.hidden = true;
-  },
-  onPropClick: (partId) => {
-    ui?.showPropPopover(partId);
-  },
-});
+void import('./scene/LibrarySceneController')
+  .then(({ LibrarySceneController }) => {
+    const sceneController = new LibrarySceneController(canvas, viewport, {
+      onError: (message) => ui.handleSceneError(message),
+      onRecovered: () => {
+        if (sceneAttached) ui.handleSceneRecovered();
+      },
+      onStationClick: (stepId) => ui.goToStepById(stepId),
+      onLegSettled: () => ui.handleLegSettled(),
+      onCalloutAnchor: (anchor) => ui.handleCalloutAnchor(anchor),
+    });
 
-ui = new WalkthroughUI(store, sceneController);
+    if (sceneController.isAvailable()) {
+      sceneAttached = true;
+      ui.attachScene(sceneController);
+      ui.handleSceneRecovered();
+    }
+  })
+  .catch((error: unknown) => {
+    const detail = error instanceof Error ? error.message : 'The 3D scene could not load.';
+    ui.handleSceneError(`Could not load the 3D scene: ${detail}`);
+  });

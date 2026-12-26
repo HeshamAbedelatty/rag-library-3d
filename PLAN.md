@@ -1,5 +1,7 @@
 # Smart Library 3D — Beginner-Friendly English RAG Explainer Plan
 
+> **Implementation note:** This file records the original product brief. The usability revision implemented the guide as a normal responsive layout (docked on desktop, stacked below the scene on mobile), meaningful onboarding choices, three selectable running examples, state-consistent outcomes and flow strips, a plain-English glossary, saved progress, a completion summary, linked failure demonstrations, lazy-loaded 3D, and a reading-mode WebGL fallback. See `README.md` and the source for current behavior.
+
 ## Goal
 
 Create a **new, standalone** interactive 3D web app in **English (`dir="ltr"`)** that explains **Retrieval-Augmented Generation (RAG)** to complete beginners using a warm, everyday metaphor: **The Smart Library & Research Desk** — with **no black box**.

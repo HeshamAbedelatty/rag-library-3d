@@ -22,8 +22,8 @@ export class LibraryRoom {
     rug.receiveShadow = true;
     this.group.add(rug);
 
-    this.addWingLabel('SET UP ONCE', -6, 0x0f766e);
-    this.addWingLabel('EVERY TIME YOU ASK', 6, 0xb45309);
+    this.addWingLabel('PART 1 · STORE', -6, 0x0f766e);
+    this.addWingLabel('PART 2 · ASK', 6, 0xb45309);
 
     const divider = new THREE.Mesh(
       new THREE.BoxGeometry(0.16, 0.12, 14.5),
