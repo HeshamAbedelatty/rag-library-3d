@@ -76,7 +76,6 @@ export class JourneyWorld {
   private bladeMesh: THREE.Mesh | null = null;
   private chunkModeChanged = false;
   private readonly questionToken = new THREE.Group();
-  private readonly queryBadge = new THREE.Group();
   // Vector space at the embedding station: chunk vectors as clustered points.
   private readonly vectorSpace = new THREE.Group();
   private readonly vectorPoints = new THREE.Group();
@@ -89,15 +88,18 @@ export class JourneyWorld {
   // World-space proxy cards flying into the vector space during doc-embed.
   private readonly embedFlight = new THREE.Group();
   private embedDirty = false;
-  // Cabinet record cards: one clear row per stored chunk/vector.
+  // Cabinet record cards: one card per stored chunk/vector (no text —
+  // record details live in the HTML data panel).
   private readonly cabinetRecords = new THREE.Group();
-  private cabinetRecordEntries: { card: THREE.Mesh; relevant: boolean; labels: HTMLElement[] }[] = [];
+  private cabinetRecordEntries: { card: THREE.Mesh; relevant: boolean }[] = [];
   // Detail objects hidden while the Overview camera shows both routes.
   private readonly overviewDetails: THREE.Object3D[] = [];
+  // Station descriptor labels: only the active station's is ever visible.
+  private readonly stationDetails = new Map<string, CSS2DObject>();
+  private activeDetailStation: string | null = null;
   private readonly retrievedGroup = new THREE.Group();
   private readonly retrievedCards: THREE.Group[] = [];
   private readonly answerGroup = new THREE.Group();
-  private answerSprite: CSS2DObject | null = null;
   private citationThreads: THREE.Group | null = null;
 
   // Routes and highlights
@@ -133,6 +135,7 @@ export class JourneyWorld {
       this.docCard,
       this.chunkCards,
       this.chunkBadges,
+      this.chunkOverlap,
       this.questionToken,
       this.retrievedGroup,
       this.answerGroup
@@ -231,11 +234,14 @@ export class JourneyWorld {
     return machine;
   }
 
-  /** Small one-line descriptor under the station name — hidden in Overview. */
+  /** Short one-line descriptor under the station name — shown only while
+   *  that station is the active stop (never in Overview). */
   private stationDetail(group: THREE.Group, text: string, y = 2.0, z = 0): void {
     const label = htmlLabel(text, 'hl-detail');
     label.position.set(0, y, z);
-    this.detail(label);
+    label.visible = false;
+    const id = group.userData.stationId as string | undefined;
+    if (id) this.stationDetails.set(id, label);
     group.add(label);
   }
 
@@ -339,9 +345,6 @@ export class JourneyWorld {
       layer.position.set(0, 2.35 + i * 0.3, 0.4);
       shortcuts.add(layer);
     }
-    const shortcutLabel = htmlLabel('HNSW shortcut layers', 'hl-caption');
-    shortcutLabel.position.set(0, 3.45, 0.4);
-    shortcuts.add(shortcutLabel);
     g.add(shortcuts);
     g.userData.shortcutsGroup = shortcuts;
     this.detail(shortcuts);
@@ -360,11 +363,6 @@ export class JourneyWorld {
   private buildSearchGateway(): void {
     const g = this.station('search', -4.5, 3.5);
     this.consoleAt(g, 0xea580c, { w: 2.6, d: 1.7 });
-    // Query embedding happens here: a small "q → vec" tag on the console.
-    const tag = htmlLabel('query → vector', 'hl-note');
-    tag.position.set(0, 1.55, 0.4);
-    this.detail(tag);
-    g.add(tag);
     this.stationLabel(g, 'RETRIEVER', 0, 2.75, 0);
     this.stationDetail(g, 'embed query + search DB');
   }
@@ -460,17 +458,22 @@ export class JourneyWorld {
     const docMesh = roundedBox(1.15, 0.06, 1.45, 0xfffdf7, 0.03);
     docMesh.position.y = 0.1;
     this.docCard.add(docMesh);
-    this.documentToken.add(this.docCard);
 
     this.chunkCards.position.y = 0.1;
     this.chunkBadges.position.y = 0.1;
     this.chunkOverlap.position.y = 0.1;
     this.chunkOverlap.visible = false;
-    this.documentToken.add(this.chunkCards, this.chunkBadges, this.chunkOverlap);
+    this.documentToken.add(
+      this.docCard,
+      this.chunkCards,
+      this.chunkBadges,
+      this.chunkOverlap
+    );
     this.chunkCards.visible = false;
     this.chunkBadges.visible = false;
 
-    // Question token: a speech bubble labelled with the scenario question.
+    // Question token: a speech bubble (the question text lives in the
+    // HTML data panel — the scene stays text-light).
     const bubble = roundedBox(1.9, 1.05, 0.18, 0xfef3c7, 0.16, 0.55);
     bubble.position.y = 0.15;
     const tail = new THREE.Mesh(
@@ -480,46 +483,10 @@ export class JourneyWorld {
     tail.rotation.x = Math.PI;
     tail.position.set(0, -0.35, 0.1);
     this.questionToken.add(bubble, tail);
-    const bubbleLabel = htmlLabel('', 'hl-question');
-    bubbleLabel.position.set(0, 0.15, 0.16);
-    bubbleLabel.name = 'bubble-label';
-    this.questionToken.add(bubbleLabel);
-
-    this.queryBadge.position.set(0, 0.95, 0);
-    this.questionToken.add(this.queryBadge);
-    this.queryBadge.visible = false;
   }
 
   private rebuildScenarioLabels(): void {
-    const scenario = this.scenario;
-    // Document card label.
-    this.docCard.traverse((object) => {
-      if (object.name === 'doc-label') {
-        this.docCard.remove(object);
-        disposeTree(object);
-      }
-    });
-    const docLabel = htmlLabel(scenario.documentLabel, 'hl-doc');
-    docLabel.name = 'doc-label';
-    docLabel.position.set(0, 0.75, 0);
-    this.docCard.add(docLabel);
-
-    // Question bubble label — shortened so it fits the bubble.
-    const bubbleLabel = this.questionToken.getObjectByName('bubble-label');
-    if (bubbleLabel) {
-      const parent = bubbleLabel.parent;
-      parent?.remove(bubbleLabel);
-      disposeTree(bubbleLabel);
-    }
-    const shortQuestion = scenario.question.length > 42
-      ? `${scenario.question.slice(0, 40)}…`
-      : scenario.question;
-    const qLabel = htmlLabel(`“${shortQuestion}”`, 'hl-question');
-    qLabel.name = 'bubble-label';
-    qLabel.position.set(0, 0.15, 0.17);
-    this.questionToken.add(qLabel);
-
-    // Chunk cards and retrieved cards depend on scenario data.
+    // Chunk cards, vector points and records depend on scenario data.
     this.layoutChunkCards();
     this.clearRetrievedCards();
     this.layoutAnswer();
@@ -581,9 +548,6 @@ export class JourneyWorld {
       card.userData.chunkId = chunk.id;
       card.userData.relevant = chunk.relevant;
       unit.add(card);
-      const label = htmlLabel(chunk.label, 'hl-chunk');
-      label.position.set(0, 0.62, 0);
-      unit.add(label);
       if (i < n - 1) {
         const ribbon = roundedBox(0.28, 0.04, 0.35, 0x0f766e, 0.015);
         ribbon.position.set(0.36, 0.02, 0);
@@ -621,9 +585,6 @@ export class JourneyWorld {
       zone.position.set(zoneX, 0.16, 0.04);
       this.chunkOverlap.add(zone);
     }
-    const tag = htmlLabel('overlap keeps context', 'hl-note');
-    tag.position.set(0, 1.0, 0.15);
-    this.chunkOverlap.add(tag);
   }
 
   private layoutChunkBadges(): void {
@@ -733,16 +694,22 @@ export class JourneyWorld {
       this.vectorLinks.add(this.vectorLinksLine);
     }
 
-    // One plain-English label per shared meaning cluster (≥2 points), above
-    // its centroid — singleton points explain themselves via the pick chips.
+    // One plain-English label per shared meaning cluster (≥2 points), floated
+    // above the group's highest point tag so it never covers a tag. Singleton
+    // points explain themselves via the pick chips.
     for (const [cluster, members] of clusterMembers) {
       if (members.length < 2) continue;
       const centroid = members
         .reduce((acc, member) => acc.add(member.point), new THREE.Vector3())
         .divideScalar(members.length);
+      const topY = Math.max(...members.map((member) => member.point.y)) + 0.95;
       const label = htmlLabel(cluster, 'hl-cluster');
       label.userData.cluster = cluster;
-      label.position.set(centroid.x, Math.min(half.y + 0.2, centroid.y + 0.55), centroid.z);
+      label.position.set(
+        centroid.x,
+        Math.min(half.y + 1.05, topY),
+        centroid.z
+      );
       this.vectorLabels.add(label);
     }
 
@@ -806,17 +773,11 @@ export class JourneyWorld {
     }
   }
 
-  /** A labelled mini card that carries a chunk into the vector space. */
-  private makeEmbedProxy(item: EmbedItem): THREE.Group {
+  /** A mini card that carries a chunk into the vector space. */
+  private makeEmbedProxy(): THREE.Group {
     const proxy = new THREE.Group();
     const card = roundedBox(0.62, 0.05, 0.78, 0xfef3c7, 0.02);
     proxy.add(card);
-    const short =
-      item.label.length > 16 ? `${item.label.slice(0, 15)}…` : item.label;
-    const label = htmlLabel(short, 'hl-point');
-    label.center.set(0.5, 1);
-    label.position.set(0, 0.55, 0);
-    proxy.add(label);
     return proxy;
   }
 
@@ -863,7 +824,7 @@ export class JourneyWorld {
       const mid = start.clone().lerp(target, 0.5);
       mid.y += 1.1;
 
-      const proxy = this.makeEmbedProxy(item);
+      const proxy = this.makeEmbedProxy();
       this.embedFlight.add(proxy);
       this.tweenAlongDelayed(proxy, [start, mid, target], 130 * i, () => {
         // The card "becomes" its vector: grow the point, retire the proxy.
@@ -924,8 +885,6 @@ export class JourneyWorld {
       const material = entry.card.material as THREE.MeshStandardMaterial;
       material.transparent = true;
       material.opacity = !dimUnrelated || entry.relevant ? 1 : 0.15;
-      const alpha = material.opacity.toString();
-      for (const el of entry.labels) el.style.opacity = alpha;
     }
     this.vectorLinksDimmed = dimUnrelated;
   }
@@ -1007,23 +966,8 @@ export class JourneyWorld {
         group.add(glyph);
       }
 
-      const label = htmlLabel(item.label, 'hl-record');
-      label.element.style.color = item.relevant ? '#0f766e' : '#292524';
-      label.position.set(0.18, cardH * 0.22, 0.12);
-      group.add(label);
-
-      // Dense grids (tiny mode) shrink cards below readable two-line height —
-      // keep just the section label; the source stays in the pick detail.
-      const els = [label.element];
-      if (cardH >= 0.4) {
-        const source = htmlLabel(item.source, 'hl-record-src');
-        source.position.set(0.18, -cardH * 0.28, 0.12);
-        group.add(source);
-        els.push(source.element);
-      }
-
       this.cabinetRecords.add(group);
-      this.cabinetRecordEntries.push({ card, relevant: item.relevant, labels: els });
+      this.cabinetRecordEntries.push({ card, relevant: item.relevant });
     });
   }
 
@@ -1037,14 +981,7 @@ export class JourneyWorld {
       disposeTree(card);
     }
     this.retrievedCards.length = 0;
-    this.rankBadges.forEach((badge) => {
-      this.retrievedGroup.remove(badge);
-      disposeTree(badge);
-    });
-    this.rankBadges = [];
   }
-
-  private rankBadges: CSS2DObject[] = [];
 
   private buildRetrievedCards(): void {
     this.clearRetrievedCards();
@@ -1066,10 +1003,6 @@ export class JourneyWorld {
       card.userData.chunkId = chunk.id;
       card.userData.relevant = chunk.relevant;
       group.add(card);
-      const label = htmlLabel(chunk.label, 'hl-chunk');
-      if (!aligned) label.element.style.color = '#b91c1c';
-      label.position.set(0, 0.55, 0);
-      group.add(label);
       if (!aligned) {
         // Wrong-model retrieval: cards visibly fail to align.
         group.position.set(
@@ -1088,12 +1021,6 @@ export class JourneyWorld {
       }
       this.retrievedGroup.add(group);
       this.retrievedCards.push(group);
-
-      const rankBadge = htmlLabel(`${i + 1}`, 'hl-rank');
-      rankBadge.position.set(group.position.x, 2.1, group.position.z);
-      rankBadge.visible = false;
-      this.retrievedGroup.add(rankBadge);
-      this.rankBadges.push(rankBadge);
     });
   }
 
@@ -1102,40 +1029,12 @@ export class JourneyWorld {
   // ------------------------------------------------------------------
 
   private layoutAnswer(): void {
-    if (this.answerSprite) {
-      this.answerGroup.remove(this.answerSprite);
-      disposeTree(this.answerSprite);
-      this.answerSprite = null;
-    }
     if (this.citationThreads) {
       this.answerGroup.remove(this.citationThreads);
       disposeTree(this.citationThreads);
       this.citationThreads = null;
     }
     const outcome = this.selectionFor('q-answer', 0);
-    let text = 'Cited answer [1]';
-    let bg = '#fffdf7';
-    let fg = '#0f766e';
-    if (outcome === 'missing') {
-      text = 'Abstain — not in the docs';
-      bg = '#fffbeb';
-      fg = '#92400e';
-    } else if (outcome === 'outdated') {
-      text = 'Stale index answer!';
-      bg = '#fef2f2';
-      fg = '#b91c1c';
-    } else if (!this.scenario.answerable) {
-      text = 'Abstain — not in the docs';
-      bg = '#fffbeb';
-      fg = '#92400e';
-    }
-    const sprite = htmlLabel(text, 'hl-answer');
-    sprite.element.style.background = bg;
-    sprite.element.style.color = fg;
-    sprite.position.set(WRITER_POS.x, 3.7, WRITER_POS.z);
-    this.answerGroup.add(sprite);
-    this.answerSprite = sprite;
-
     // Citation threads from the answer sheet back to the source cards.
     if (outcome === 'good' || (outcome !== 'missing' && outcome !== 'outdated' && this.scenario.answerable)) {
       const threads = new THREE.Group();
@@ -1191,22 +1090,6 @@ export class JourneyWorld {
     // fade the cabinet so it doesn't fill the foreground.
     this.setCabinetFade(stepId === 'doc-embed' ? 0.15 : 1);
 
-    // Query-vector badge once the question has been embedded (search onward).
-    const inQuestionEarly = chapter === 'question';
-    this.queryBadge.visible = false;
-    while (this.queryBadge.children.length > 0) {
-      const child = this.queryBadge.children[0];
-      this.queryBadge.remove(child);
-      disposeTree(child);
-    }
-    if (inQuestionEarly && stepId !== 'q-arrive') {
-      const queryMode = this.selectionFor('q-search', 0);
-      const badge = this.makeQueryBadge(queryMode || 'hybrid');
-      badge.position.set(0, 0, 0);
-      this.queryBadge.add(badge);
-      this.queryBadge.visible = true;
-    }
-
     // Document token end-state. Position is owned by playStep/snapTokens —
     // only cross-chapter entry teleports it into the cabinet here.
     if (chapter === 'question') {
@@ -1219,9 +1102,10 @@ export class JourneyWorld {
     this.chunkBadges.visible = false;
     this.chunkOverlap.visible = this.chunkCards.visible && this.chunkMode === 'just-right';
 
-    // Vector-space contents persist once chunks are embedded: hidden at
-    // doc-embed until the flight lands, visible for doc-store onward.
-    this.setEmbedContentVisible(embedStored);
+    // Vector-space contents appear only on the embedding stop: hidden at
+    // doc-embed until the flight lands. Records and query-chapter dimming
+    // are unaffected — they live on the cabinet, not the points.
+    this.setEmbedContentVisible(stepId === 'doc-embed');
     if (embedStored) this.settleStoredVectors();
     // In the question chapter, unrelated vectors fade so the answerable
     // chunk's point stands out (all fade when nothing can answer).
@@ -1256,9 +1140,6 @@ export class JourneyWorld {
     this.answerGroup.visible = stepId === 'q-answer';
     if (this.retrievedGroup.visible) this.buildRetrievedCards();
     if (stepId === 'q-answer') this.layoutAnswer();
-    this.rankBadges.forEach((badge) => {
-      badge.visible = stepId === 'q-rank' || stepId === 'q-answer';
-    });
   }
 
   /**
@@ -1301,17 +1182,6 @@ export class JourneyWorld {
         object.element.style.opacity = opacity >= 1 ? '' : opacity.toString();
       }
     });
-  }
-
-  private makeQueryBadge(mode: string): CSS2DObject {
-    const labels: Record<string, string> = {
-      hybrid: 'query vector · hybrid',
-      dense: 'query vector · dense',
-      mismatch: 'query vector · WRONG MODEL',
-    };
-    const badge = htmlLabel(labels[mode] ?? 'query vector', mode === 'mismatch' ? 'hl-note' : 'hl-badge');
-    badge.element.style.color = mode === 'mismatch' ? '#b91c1c' : '#0f766e';
-    return badge;
   }
 
   /** Ensure the document's chunk cards sit in the cabinet drawer. */
@@ -1400,8 +1270,6 @@ export class JourneyWorld {
             anchor.z + (i % 2) * 0.12
           );
           card.rotation.set(0, 0, 0);
-          const badge = this.rankBadges[i];
-          if (badge) badge.position.set(card.position.x, card.position.y + 0.85, card.position.z);
         });
         this.answerGroup.visible = true;
         this.layoutAnswer();
@@ -1417,8 +1285,6 @@ export class JourneyWorld {
         card.position.copy(this.traySlot(i, n));
         card.rotation.set(0, 0, 0);
       }
-      const badge = this.rankBadges[i];
-      if (badge) badge.position.set(card.position.x, card.position.y + 0.88, card.position.z);
     });
   }
 
@@ -1759,9 +1625,6 @@ export class JourneyWorld {
       case 'rank':
         if (instant || this.retrievedCards.length === 0) {
           this.layoutRetrievedSlots();
-          this.rankBadges.forEach((badge) => {
-            badge.visible = true;
-          });
           finishNow();
           break;
         }
@@ -1790,7 +1653,7 @@ export class JourneyWorld {
     }
   }
 
-  /** Sorting pass: cards hop into rank order and earn their badges. */
+  /** Sorting pass: cards hop into rank order. */
   private rankCards(done: () => void): void {
     const n = this.retrievedCards.length;
     let pending = n;
@@ -1798,9 +1661,6 @@ export class JourneyWorld {
       pending -= 1;
       if (pending <= 0) {
         this.layoutRetrievedSlots();
-        this.rankBadges.forEach((badge) => {
-          badge.visible = true;
-        });
         done();
       }
     };
@@ -1830,19 +1690,6 @@ export class JourneyWorld {
           });
         },
       });
-      const badge = this.rankBadges[i];
-      if (badge && this.retrievedAligned) {
-        badge.visible = true;
-        this.tweens.push({
-          obj: badge,
-          from: badge.position.clone(),
-          to: new THREE.Vector3(target.x, target.y + 0.88, target.z),
-          t: 0,
-          dur,
-          delay: 60 * i,
-          onDone: () => undefined,
-        });
-      }
     });
     if (n === 0) done();
   }
@@ -1860,11 +1707,9 @@ export class JourneyWorld {
       const target = anchor.clone();
       target.x += (i - (n - 1) / 2) * 0.28;
       target.z += (i % 2) * 0.12;
-      const badge = this.rankBadges[i];
       if (instant) {
         card.position.copy(target);
         card.rotation.set(0, 0, 0);
-        if (badge) badge.position.set(target.x, target.y + 0.88, target.z);
         allDone();
         return;
       }
@@ -1880,17 +1725,6 @@ export class JourneyWorld {
         delay: 90 * i,
         onDone: allDone,
       });
-      if (badge) {
-        this.tweens.push({
-          obj: badge,
-          from: badge.position.clone(),
-          to: new THREE.Vector3(target.x, target.y + 0.88, target.z),
-          t: 0,
-          dur,
-          delay: 90 * i,
-          onDone: () => undefined,
-        });
-      }
     });
     if (n === 0) onDone?.();
   }
@@ -1916,6 +1750,11 @@ export class JourneyWorld {
       }
       this.setStationDimmed(station, !active && !this.overviewMode);
     }
+    // Only the active station's short description is ever shown.
+    this.activeDetailStation = stationId;
+    for (const [id, label] of this.stationDetails) {
+      label.visible = id === stationId && !this.overviewMode;
+    }
   }
 
   private setStationDimmed(station: Station, dimmed: boolean): void {
@@ -1939,12 +1778,20 @@ export class JourneyWorld {
 
   setOverview(on: boolean): void {
     this.overviewMode = on;
-    if (on) this.cancelAnimations();
+    if (on) {
+      this.cancelAnimations();
+      // The embedding stop fades the cabinet; Overview must show it whole.
+      this.setCabinetFade(1);
+    }
     this.routesGroup.visible = on;
     // Overview shows only station names + routes: hide tokens, cards,
     // points, labels and record grids so nothing overlaps.
     for (const detail of this.overviewDetails) {
       detail.visible = !on;
+    }
+    // Station descriptions stay hidden in Overview; restore the active one on exit.
+    for (const [id, label] of this.stationDetails) {
+      label.visible = !on && id === this.activeDetailStation;
     }
     if (on) {
       for (const station of this.stations.values()) {

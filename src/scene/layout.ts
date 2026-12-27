@@ -116,6 +116,18 @@ export function focusForStation(stationId: StationId): { position: Vec3; lookAt:
   };
 }
 
+/**
+ * Uniform front-facing camera for the Indexing lane: every stop uses the
+ * same angle and distance — only the framed station changes.
+ */
+export function indexingFocus(stationId: StationId): { position: Vec3; lookAt: Vec3 } {
+  const target = STATION_POS[stationId];
+  return {
+    position: v3(target.x, target.y + 5.2, target.z + 8.6),
+    lookAt: v3(target.x, target.y + 0.5, target.z),
+  };
+}
+
 /** Fallback focus used for the vector database, which sits mid-room. */
 export function cabinetFocus(): { position: Vec3; lookAt: Vec3 } {
   return {

@@ -731,12 +731,115 @@ button:disabled {
   flex-direction: column;
 }
 
-/* The 3D canvas gets its own region; the dock below never covers it. */
+/* The 3D canvas + bottom dock form the main column; the data panel sits
+   beside it on wide screens and below it on narrow ones. */
+.scene-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
 .scene-stage {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
+}
+
+/* Data panel: what enters and leaves the current stop. Pure DOM, so it
+   works with or without WebGL. */
+.scene-data {
+  flex: 0 0 auto;
+  padding: 0.6rem 0.8rem 0.8rem;
+  border-top: 1px solid #e3d7c3;
+  background: #fffdf7;
+  font-size: 0.82rem;
+  color: #44403c;
+}
+
+.scene-data-title {
+  margin: 0 0 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #78716c;
+}
+
+.scene-data-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.scene-data-col h4 {
+  margin: 0 0 0.25rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #0f766e;
+}
+
+.scene-data-col:last-child h4 { color: #b45309; }
+
+.data-list { display: flex; flex-direction: column; gap: 0.3rem; }
+
+.data-list .data-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  padding: 0.28rem 0.45rem;
+  background: #f5f5f4;
+  border: 1px solid #e7e5e4;
+  border-radius: 6px;
+}
+
+.data-list .data-row strong { font-size: 0.8rem; }
+.data-list .data-row span { font-size: 0.74rem; color: #78716c; }
+.data-list .data-note {
+  font-size: 0.74rem;
+  color: #78716c;
+  font-style: italic;
+}
+.data-list .data-empty { font-size: 0.78rem; color: #a8a29e; }
+
+/* Chunk bars for doc-chunks: amber caps mark the shared overlap text. */
+.chunk-bars { display: flex; flex-direction: column; gap: 0.28rem; }
+.chunk-bar {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid #d6d3d1;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #fffbeb;
+  font-size: 0.74rem;
+}
+.chunk-bar .ov {
+  flex: 0 0 16%;
+  background: #fbbf24;
+  opacity: 0.75;
+}
+.chunk-bar .mid {
+  flex: 1;
+  padding: 0.22rem 0.4rem;
+  display: flex;
+  flex-direction: column;
+}
+.chunk-bar .mid strong { font-size: 0.76rem; }
+.chunk-bar .mid span { font-size: 0.68rem; color: #78716c; }
+.chunk-overlap-note { font-size: 0.72rem; color: #b45309; margin-top: 0.15rem; }
+
+@media (min-width: 960px) {
+  .scene-viewport { flex-direction: row; }
+  .scene-data {
+    width: 300px;
+    border-top: none;
+    border-left: 1px solid #e3d7c3;
+    overflow-y: auto;
+  }
 }
 
 .scene-stage canvas { width: 100%; height: 100%; display: block; }

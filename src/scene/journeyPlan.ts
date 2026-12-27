@@ -5,6 +5,7 @@ import {
   STEP_WAYPOINTS,
   cabinetFocus,
   focusForStation,
+  indexingFocus,
   vectorSpaceFocus,
 } from './layout';
 import type { Vec3 } from './layout';
@@ -95,11 +96,15 @@ export function planStep(step: JourneyStep): StepPlan {
       legs.push([...waypoints]);
   }
 
+  // Indexing stops share one front-facing camera; doc-embed keeps the
+  // wider vector-space frame so the points stay visible.
   const focus =
-    step.stationId === 'cabinet'
-      ? cabinetFocus()
-      : step.stationId === 'embedding'
+    step.chapterId === 'document'
+      ? step.stationId === 'embedding'
         ? vectorSpaceFocus()
+        : indexingFocus(step.stationId)
+      : step.stationId === 'cabinet'
+        ? cabinetFocus()
         : focusForStation(step.stationId);
 
   const durationMs =

@@ -18,6 +18,7 @@ import type {
   WalkthroughScene,
 } from '../scene/WalkthroughScene';
 import { getScenarioOutcome, getStepFlow } from '../state/scenarioOutcome';
+import { renderSceneData } from './sceneData';
 import { WalkthroughStore } from '../state/walkthroughStore';
 import type { WalkthroughTab } from '../state/walkthroughStore';
 
@@ -94,6 +95,7 @@ export class WalkthroughUI {
   private readonly sceneChoiceEffect = this.mustQuery<HTMLElement>('#scene-choice-effect');
   private readonly vectorPicks = this.mustQuery<HTMLElement>('#vector-picks');
   private readonly vectorPickDetail = this.mustQuery<HTMLElement>('#vector-pick-detail');
+  private readonly sceneData = this.mustQuery<HTMLElement>('#scene-data');
   private readonly subtitleKicker = this.mustQuery<HTMLElement>('#subtitle-kicker');
   private readonly subtitleTitle = this.mustQuery<HTMLElement>('#subtitle-title');
   private readonly subtitleCallout = this.mustQuery<HTMLElement>('#subtitle-callout');
@@ -889,7 +891,7 @@ export class WalkthroughUI {
     const show =
       this.sceneReady &&
       !this.store.overview &&
-      (stepId === 'doc-embed' || stepId === 'doc-store' || this.store.chapter === 'question');
+      stepId === 'doc-embed';
     this.vectorPicks.hidden = !show;
     if (!show) {
       if (this.selectedVector) {
@@ -926,6 +928,18 @@ export class WalkthroughUI {
       ? `${picked.label} · ${picked.cluster} — ${picked.blurb} Vector ≈ [${picked.numbers.join(', ')}] (illustrative).`
       : '';
     this.vectorPickDetail.hidden = !picked;
+  }
+
+  /** The In/Out data panel mirrors the stop's data; pure DOM, works without WebGL. */
+  private renderSceneDataPanel(stepId: string): void {
+    const overview = this.store.overview;
+    this.sceneData.hidden = overview;
+    if (overview) return;
+    renderSceneData(this.sceneData, {
+      stepId,
+      scenarioIndex: this.store.scenario,
+      selections: this.store.toggleSelections,
+    });
   }
 
   /** The stop's choices live on the 3D scene itself, with a one-line result. */
@@ -1250,6 +1264,7 @@ export class WalkthroughUI {
     this.renderToggles();
     this.renderSceneChoices();
     this.renderVectorPicks();
+    this.renderSceneDataPanel(step.id);
     this.renderQuiz();
     this.renderFailureSelection();
     this.renderCompletion();

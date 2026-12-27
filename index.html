@@ -178,6 +178,7 @@
           </div>
         </aside>
         <section id="scene-viewport" class="scene-viewport" aria-label="Interactive 3D RAG pipeline">
+          <div class="scene-main">
           <div class="scene-stage" id="scene-stage">
           <canvas id="library-canvas" aria-label="3D RAG pipeline scene"></canvas>
           <div id="webgl-error" class="webgl-error" role="alert" hidden>
@@ -260,6 +261,20 @@
               Drag to orbit · Scroll or pinch to zoom · Click a station to jump to its step · Tap a vector point to inspect it
             </p>
           </div>
+          </div>
+          <aside id="scene-data" class="scene-data" aria-label="Data entering and leaving this stop">
+            <h3 class="scene-data-title">Data in → out</h3>
+            <div class="scene-data-cols">
+              <div class="scene-data-col">
+                <h4>In</h4>
+                <div id="data-in" class="data-list"></div>
+              </div>
+              <div class="scene-data-col">
+                <h4>Out</h4>
+                <div id="data-out" class="data-list"></div>
+              </div>
+            </div>
+          </aside>
         </section>
       </main>
     </div>

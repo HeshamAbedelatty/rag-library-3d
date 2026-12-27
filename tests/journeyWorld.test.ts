@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { JOURNEY_STEPS, getStepById } from '../src/data/journey';
 import { JourneyWorld } from '../src/scene/world/JourneyWorld';
-import type * as THREE from 'three';
+import * as THREE from 'three';
 
 const FRAME = 1 / 60;
 /** Generous ceiling — every leg should settle well under this. */
@@ -182,6 +182,48 @@ describe('chunking-stop animation', () => {
     expect(internals.vectorSpace.visible).toBe(true);
     expect(caption()!.visible).toBe(true);
     expect(internals.cabinetRecords.visible).toBe(true);
+  });
+
+  it('restores the faded VECTOR DB when the overview opens', () => {
+    const world = new JourneyWorld();
+    world.setScenario(0);
+    world.setSelections({});
+    // The embedding stop fades the cabinet so it doesn't block the view.
+    world.setStepVisual('doc-embed', true);
+
+    const cabinet = world.stationsGroup.children.find(
+      (child) => child.userData.stationId === 'cabinet'
+    );
+    expect(cabinet).toBeTruthy();
+
+    const fadedLabel = (): string | null => {
+      let style: string | null = null;
+      cabinet!.traverse((object) => {
+        if (style !== null) return;
+        const el = (object as { isCSS2DObject?: boolean; element?: HTMLElement })
+          .element;
+        if ((object as { isCSS2DObject?: boolean }).isCSS2DObject && el) {
+          style = el.style.opacity;
+        }
+      });
+      return style;
+    };
+
+    // Every faded material must return above the fade threshold.
+    const fadedMaterials: (THREE.Material & { opacity: number })[] = [];
+    cabinet!.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const material = object.material as THREE.Material & { opacity: number };
+      if (material.opacity < 0.5) fadedMaterials.push(material);
+    });
+    expect(fadedMaterials.length).toBeGreaterThan(0);
+    expect(fadedLabel()).toBe('0.15');
+
+    world.setOverview(true);
+    for (const material of fadedMaterials) {
+      expect(material.opacity).toBeGreaterThan(0.5);
+    }
+    expect(fadedLabel()).toBe('');
   });
 
   it('snaps straight to the final layout under reduced motion', () => {
