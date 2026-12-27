@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { removeLabelElements } from '../htmlLabels';
 
 export function box(width: number, height: number, depth: number, color: number): THREE.Mesh {
   return new THREE.Mesh(
@@ -140,8 +141,9 @@ export function badgeText(text: string, color = '#0f766e'): THREE.Sprite {
   return sprite;
 }
 
-/** Dispose geometries, materials, and textures when rebuilding labels. */
+/** Dispose geometries, materials, textures, and HTML label elements. */
 export function disposeTree(root: THREE.Object3D): void {
+  removeLabelElements(root);
   root.traverse((object) => {
     if (object instanceof THREE.Mesh || object instanceof THREE.Sprite) {
       const mesh = object as THREE.Mesh;

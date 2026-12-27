@@ -142,8 +142,8 @@ const documentChapter: JourneyChapter = {
       title: 'Create embeddings',
       question: 'How can search match meanings, not just exact words?',
       summary:
-        'The embedding station turns each chunk card into a list of numbers — a vector — that represents its meaning. Cards with similar meanings land near each other in vector space, even when they share no keywords.',
-      callout: 'Each chunk card passes through the embedding station and gains a vector badge.',
+        'The embedding model turns each chunk into a vector — a short list of numbers that captures its meaning. Vectors with similar meanings land near each other in the shared space, even when they share no keywords.',
+      callout: 'Each chunk becomes a labelled vector point you can tap to inspect.',
       flow: {
         input: 'Chunk text',
         action: 'Embed text into meaning coordinates',

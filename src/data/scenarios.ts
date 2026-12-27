@@ -47,7 +47,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'API introduction and versioning notes',
         source: 'API Reference v2.3',
         relevant: false,
-        meaning: { cluster: 'general reference', x: -1.75, y: 1.0, z: -0.85 },
+        meaning: { cluster: 'general reference', x: -1.7, y: 1.0, z: -0.8 },
       },
       {
         id: 'rate-limits',
@@ -55,7 +55,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: '100 requests/minute per API key',
         source: 'API Reference v2.3',
         relevant: true,
-        meaning: { cluster: 'limits & quotas', x: 0.85, y: 2.45, z: 0.65 },
+        meaning: { cluster: 'access & limits', x: 0.95, y: 2.35, z: 0.6 },
       },
       {
         id: 'auth',
@@ -63,7 +63,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'Bearer tokens and key scopes',
         source: 'API Reference v2.3',
         relevant: false,
-        meaning: { cluster: 'identity & access', x: -0.55, y: 2.75, z: 1.0 },
+        meaning: { cluster: 'access & limits', x: 1.35, y: 1.95, z: 0.95 },
       },
       {
         id: 'errors',
@@ -71,7 +71,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'HTTP status codes and retry hints',
         source: 'API Reference v2.3',
         relevant: false,
-        meaning: { cluster: 'general reference', x: 1.55, y: 0.95, z: -0.55 },
+        meaning: { cluster: 'general reference', x: -1.25, y: 1.3, z: -0.45 },
       },
     ],
     answer: '100 requests/minute per API key (API Reference v2.3, §Rate Limits). [1]',
@@ -111,7 +111,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'What the Auth Guide covers',
         source: 'Auth Guide',
         relevant: false,
-        meaning: { cluster: 'general reference', x: -1.75, y: 1.0, z: -0.85 },
+        meaning: { cluster: 'general reference', x: -1.7, y: 1.0, z: -0.8 },
       },
       {
         id: 'tokens',
@@ -119,7 +119,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'POST /v2/auth/token returns a bearer token',
         source: 'Auth Guide',
         relevant: true,
-        meaning: { cluster: 'auth & sessions', x: 0.7, y: 2.4, z: 0.6 },
+        meaning: { cluster: 'auth & sessions', x: 0.75, y: 2.35, z: 0.6 },
       },
       {
         id: 'sessions',
@@ -127,7 +127,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'Session cookies and expiry rules',
         source: 'Auth Guide',
         relevant: false,
-        meaning: { cluster: 'auth & sessions', x: 1.25, y: 2.0, z: 1.05 },
+        meaning: { cluster: 'auth & sessions', x: 1.2, y: 2.0, z: 0.95 },
       },
       {
         id: 'errors',
@@ -135,7 +135,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: '401 vs 403 responses',
         source: 'Auth Guide',
         relevant: false,
-        meaning: { cluster: 'errors & codes', x: 1.6, y: 0.95, z: -0.6 },
+        meaning: { cluster: 'errors & codes', x: 1.45, y: 0.9, z: -0.55 },
       },
     ],
     answer: 'POST /v2/auth/token returns a bearer token (Auth Guide, §Tokens). [1]',
@@ -174,7 +174,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'How webhook deliveries are signed',
         source: 'Internal API Notes',
         relevant: false,
-        meaning: { cluster: 'operations', x: 0.85, y: 2.35, z: 0.7 },
+        meaning: { cluster: 'operations', x: 0.8, y: 2.3, z: 0.65 },
       },
       {
         id: 'errors',
@@ -182,7 +182,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'Error envelope format',
         source: 'Internal API Notes',
         relevant: false,
-        meaning: { cluster: 'operations', x: 1.35, y: 1.85, z: 0.15 },
+        meaning: { cluster: 'operations', x: 1.2, y: 1.95, z: 0.3 },
       },
       {
         id: 'deploy',

@@ -177,8 +177,9 @@
             <button id="btn-next" type="button" class="primary-btn">Next →</button>
           </div>
         </aside>
-        <section id="scene-viewport" class="scene-viewport" aria-label="Interactive 3D RAG library">
-          <canvas id="library-canvas" aria-label="3D Smart Library scene"></canvas>
+        <section id="scene-viewport" class="scene-viewport" aria-label="Interactive 3D RAG pipeline">
+          <div class="scene-stage" id="scene-stage">
+          <canvas id="library-canvas" aria-label="3D RAG pipeline scene"></canvas>
           <div id="webgl-error" class="webgl-error" role="alert" hidden>
             <strong>3D view unavailable</strong>
             <p id="webgl-error-message"></p>
@@ -224,22 +225,6 @@
               Learn more
             </button>
           </div>
-          <div class="scene-bottom">
-            <div class="scene-dock">
-              <div id="scene-choices" class="scene-choices" hidden></div>
-              <p id="scene-choice-effect" class="scene-choice-effect" hidden></p>
-              <div id="vector-picks" class="vector-picks" hidden></div>
-              <p id="vector-pick-detail" class="vector-pick-detail" hidden></p>
-              <div id="scene-subtitle" class="scene-subtitle">
-                <span id="subtitle-kicker" class="subtitle-kicker"></span>
-                <strong id="subtitle-title" tabindex="-1"></strong>
-                <span id="subtitle-callout" class="subtitle-callout"></span>
-              </div>
-            </div>
-            <p id="scene-hint" class="scene-hint">
-              Drag to orbit · Scroll or pinch to zoom · Click a station to jump to its step · Tap a vector point to inspect it
-            </p>
-          </div>
           <button
             id="scene-prev"
             class="scene-arrow scene-arrow-prev"
@@ -258,6 +243,23 @@
           >
             ›
           </button>
+          </div>
+          <div class="scene-bottom">
+            <div class="scene-dock">
+              <div id="scene-choices" class="scene-choices" hidden></div>
+              <p id="scene-choice-effect" class="scene-choice-effect" hidden></p>
+              <div id="vector-picks" class="vector-picks" hidden></div>
+              <p id="vector-pick-detail" class="vector-pick-detail" hidden></p>
+              <div id="scene-subtitle" class="scene-subtitle">
+                <span id="subtitle-kicker" class="subtitle-kicker"></span>
+                <strong id="subtitle-title" tabindex="-1"></strong>
+                <span id="subtitle-callout" class="subtitle-callout"></span>
+              </div>
+            </div>
+            <p id="scene-hint" class="scene-hint">
+              Drag to orbit · Scroll or pinch to zoom · Click a station to jump to its step · Tap a vector point to inspect it
+            </p>
+          </div>
         </section>
       </main>
     </div>

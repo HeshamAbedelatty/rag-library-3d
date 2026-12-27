@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { LibraryRoom } from './components/LibraryRoom';
+import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import { PipelineRoom } from './components/PipelineRoom';
 import { JourneyWorld } from './world/JourneyWorld';
 import { planStep } from './journeyPlan';
 import { getStepById } from '../data/journey';
@@ -27,6 +28,7 @@ interface CameraTween {
 
 export class LibrarySceneController implements WalkthroughScene {
   private renderer: THREE.WebGLRenderer | null = null;
+  private css2dRenderer: CSS2DRenderer | null = null;
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private controls: OrbitControls | null = null;
@@ -358,7 +360,7 @@ export class LibrarySceneController implements WalkthroughScene {
         this.cameraTween = null;
       });
 
-      const room = new LibraryRoom();
+      const room = new PipelineRoom();
       this.scene.add(room.group);
       this.world = new JourneyWorld();
       this.world.onSettled = () => this.callbacks.onLegSettled?.();
@@ -377,6 +379,11 @@ export class LibrarySceneController implements WalkthroughScene {
           object.receiveShadow = true;
         }
       });
+
+      // Screen-space HTML labels (station names, vector tags, records).
+      this.css2dRenderer = new CSS2DRenderer();
+      this.css2dRenderer.domElement.className = 'css2d-layer';
+      this.container.appendChild(this.css2dRenderer.domElement);
 
       this.resize();
       this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -419,6 +426,7 @@ export class LibrarySceneController implements WalkthroughScene {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
+    this.css2dRenderer?.setSize(width, height);
     this.needsRender = true;
   }
 
@@ -457,6 +465,7 @@ export class LibrarySceneController implements WalkthroughScene {
     if (this.controls?.update()) this.needsRender = true;
     if (!idle || this.needsRender || this.cameraTween) {
       this.renderer.render(this.scene, this.camera);
+      this.css2dRenderer?.render(this.scene, this.camera);
       this.needsRender = false;
     }
   };

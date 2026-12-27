@@ -7,7 +7,7 @@ document.documentElement.lang = projectConfig.language;
 document.documentElement.dir = projectConfig.direction;
 
 const canvas = document.querySelector<HTMLCanvasElement>('#library-canvas');
-const viewport = document.querySelector<HTMLElement>('#scene-viewport');
+const viewport = document.querySelector<HTMLElement>('#scene-stage');
 if (!canvas || !viewport) {
   throw new Error('Required scene elements not found');
 }

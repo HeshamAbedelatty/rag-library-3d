@@ -5,6 +5,7 @@ import {
   STEP_WAYPOINTS,
   cabinetFocus,
   focusForStation,
+  vectorSpaceFocus,
 } from './layout';
 import type { Vec3 } from './layout';
 
@@ -95,7 +96,11 @@ export function planStep(step: JourneyStep): StepPlan {
   }
 
   const focus =
-    step.stationId === 'cabinet' ? cabinetFocus() : focusForStation(step.stationId);
+    step.stationId === 'cabinet'
+      ? cabinetFocus()
+      : step.stationId === 'embedding'
+        ? vectorSpaceFocus()
+        : focusForStation(step.stationId);
 
   const durationMs =
     legs.reduce((sum, leg) => sum + legDuration(leg), 0) +

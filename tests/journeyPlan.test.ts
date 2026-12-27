@@ -47,18 +47,19 @@ describe('planStep', () => {
     expect(arrivalOf('q-answer')).toBe('prompt');
   });
 
-  it('ends the document journey inside the cabinet and sends the question there too', () => {
+  it('ends both journeys at the same shared vector database', () => {
     const storePlan = planStep(JOURNEY_STEPS.find((s) => s.id === 'doc-store')!);
     const storeEnd = lastPoint(storePlan.legs[storePlan.legs.length - 1]);
-    // The document's last waypoint sits at the cabinet front.
-    expect(storeEnd.x).toBeCloseTo(0, 1);
-    expect(storeEnd.z).toBeGreaterThan(3);
+    // The document's last waypoint sits at the database face, between lanes.
+    expect(storeEnd.x).toBeCloseTo(STATION_POS.cabinet.x, 1);
+    expect(storeEnd.z).toBeGreaterThan(STATION_POS.embedding.z);
+    expect(storeEnd.z).toBeLessThan(STATION_POS.question.z);
 
     const searchPlan = planStep(JOURNEY_STEPS.find((s) => s.id === 'q-search')!);
     const searchEnd = lastPoint(searchPlan.legs[searchPlan.legs.length - 1]);
-    // The question ends its search leg right at the cabinet, then cards follow.
-    expect(searchEnd.x).toBeCloseTo(0.9, 1);
-    expect(searchEnd.z).toBeCloseTo(4.3, 1);
+    // The query lane converges on the exact same database point.
+    expect(searchEnd.x).toBeCloseTo(storeEnd.x, 1);
+    expect(searchEnd.z).toBeCloseTo(storeEnd.z, 1);
 
     // Only the search step pulls cards out of the cabinet.
     const stepsWithFollowUps = JOURNEY_STEPS.filter(

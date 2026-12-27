@@ -163,24 +163,24 @@ describe('chunking-stop animation', () => {
 
     interface OverviewInternals {
       vectorSpace: THREE.Group;
-      embedCaption: THREE.Sprite | null;
       cabinetRecords: THREE.Group;
     }
     const internals = world as unknown as OverviewInternals;
-    expect(internals.embedCaption).not.toBeNull();
+    const caption = () => internals.vectorSpace.getObjectByName('embed-caption');
+    expect(caption()).not.toBeNull();
     expect(internals.vectorSpace.visible).toBe(true);
-    expect(internals.embedCaption!.visible).toBe(true);
+    expect(caption()!.visible).toBe(true);
 
     world.setOverview(true);
     expect(internals.vectorSpace.visible).toBe(false);
-    expect(internals.embedCaption!.visible).toBe(false);
+    expect(caption()!.visible).toBe(false);
     expect(internals.cabinetRecords.visible).toBe(false);
 
     // The controller calls setOverview(false) then setStepVisual on exit.
     world.setOverview(false);
     world.setStepVisual('doc-store', false);
     expect(internals.vectorSpace.visible).toBe(true);
-    expect(internals.embedCaption!.visible).toBe(true);
+    expect(caption()!.visible).toBe(true);
     expect(internals.cabinetRecords.visible).toBe(true);
   });
 

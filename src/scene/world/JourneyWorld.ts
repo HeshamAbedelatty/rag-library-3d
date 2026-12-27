@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { SCENARIOS } from '../../data/scenarios';
 import type { Scenario } from '../../data/scenarios';
 import type { ChapterId, JourneyStep } from '../../data/journey';
@@ -11,24 +12,15 @@ import type { StepPlan } from '../journeyPlan';
 import {
   STATION_POS,
   STEP_WAYPOINTS,
+  VECTOR_SPACE,
   chapterTint,
   v3,
 } from '../layout';
 import type { Vec3 } from '../layout';
-import {
-  badgeText,
-  box,
-  cardText,
-  cylinder,
-  deskLamp,
-  disposeTree,
-  paperStack,
-  pencil,
-  roundedBox,
-  sphere,
-} from '../components/LibraryProps';
+import { box, disposeTree, roundedBox, sphere } from '../components/LibraryProps';
+import { htmlLabel } from '../htmlLabels';
 
-const DRAWER_POS = v3(0, 1.32, 4.35);
+const DRAWER_POS = v3(2.4, 1.3, 1.35);
 const TRAY_POS = STATION_POS.ranking;
 const WRITER_POS = STATION_POS.writer;
 const TOKEN_SPEED = 3.4; // world units per second
@@ -94,19 +86,18 @@ export class JourneyWorld {
   private embedLinkMaterial: THREE.LineBasicMaterial | null = null;
   private vectorLinksDimmed = false;
   private embedItems: EmbedItem[] = [];
-  private embedCaption: THREE.Sprite | null = null;
   // World-space proxy cards flying into the vector space during doc-embed.
   private readonly embedFlight = new THREE.Group();
   private embedDirty = false;
   // Cabinet record cards: one clear row per stored chunk/vector.
   private readonly cabinetRecords = new THREE.Group();
-  private cabinetRecordEntries: { card: THREE.Mesh; relevant: boolean }[] = [];
+  private cabinetRecordEntries: { card: THREE.Mesh; relevant: boolean; labels: HTMLElement[] }[] = [];
   // Detail objects hidden while the Overview camera shows both routes.
   private readonly overviewDetails: THREE.Object3D[] = [];
   private readonly retrievedGroup = new THREE.Group();
   private readonly retrievedCards: THREE.Group[] = [];
   private readonly answerGroup = new THREE.Group();
-  private answerSprite: THREE.Sprite | null = null;
+  private answerSprite: CSS2DObject | null = null;
   private citationThreads: THREE.Group | null = null;
 
   // Routes and highlights
@@ -117,6 +108,7 @@ export class JourneyWorld {
   private overviewMode = false;
 
   private chunkMode: EmbedMode = 'just-right';
+  private vectorSelectionIndex: number | null = null;
 
   constructor() {
     this.group.add(this.stationsGroup);
@@ -143,10 +135,8 @@ export class JourneyWorld {
       this.chunkBadges,
       this.questionToken,
       this.retrievedGroup,
-      this.answerGroup,
-      this.cabinetRecords
+      this.answerGroup
     );
-    if (this.embedCaption) this.overviewDetails.push(this.embedCaption);
     this.setScenario(0);
     this.setStepVisual('doc-intake');
     const firstStep = getStepById('doc-intake');
@@ -192,12 +182,12 @@ export class JourneyWorld {
   // Stations
   // ------------------------------------------------------------------
 
-  private station(id: string, x: number, z: number): THREE.Group {
+  private station(id: string, x: number, z: number, ringRadius = 2.1): THREE.Group {
     const group = new THREE.Group();
     group.position.set(x, 0, z);
     group.userData.stationId = id;
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(2.1, 0.07, 10, 48),
+      new THREE.TorusGeometry(ringRadius, 0.07, 10, 48),
       new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 })
     );
     ring.rotation.x = Math.PI / 2;
@@ -209,22 +199,48 @@ export class JourneyWorld {
     return group;
   }
 
-  private deskAt(group: THREE.Group, x: number, z: number, color = 0xd6b493): void {
-    const top = roundedBox(3.4, 0.18, 1.9, color, 0.06, 0.55);
-    top.position.set(x, 1.05, z);
-    group.add(top);
-    const modesty = box(2.9, 0.7, 0.1, 0x8a5a37);
-    modesty.position.set(x, 0.62, z - 0.85);
-    group.add(modesty);
-    for (const dx of [-1.35, 1.35]) {
-      const leg = box(0.16, 1, 0.16, 0x8a5a37);
-      leg.position.set(x + dx, 0.5, z);
-      group.add(leg);
-    }
+  /** Register a detail object (descriptor, grid, icon) hidden in Overview. */
+  private detail<T extends THREE.Object3D>(obj: T): T {
+    this.overviewDetails.push(obj);
+    return obj;
+  }
+
+  /**
+   * Uniform pipeline console: a plinth, a tinted machine block whose top
+   * sits at y ≈ 1.3 (token height), and a floating name label. Returns the
+   * group so callers can add station-specific extras.
+   */
+  private consoleAt(
+    group: THREE.Group,
+    tint: number,
+    opts: { w?: number; d?: number; h?: number } = {}
+  ): THREE.Mesh {
+    const w = opts.w ?? 2.2;
+    const d = opts.d ?? 1.6;
+    const h = opts.h ?? 1.0;
+    const plinth = roundedBox(w + 0.3, 0.3, d + 0.3, 0x78716c, 0.05);
+    plinth.position.y = 0.15;
+    group.add(plinth);
+    const machine = roundedBox(w, h, d, tint, 0.06);
+    machine.position.y = 0.3 + h / 2;
+    group.add(machine);
+    // A lighter "screen" panel on the machine face makes it read as a node.
+    const screen = roundedBox(w * 0.55, h * 0.5, 0.06, 0xf5f5f4, 0.02);
+    screen.position.set(0, 0.3 + h / 2, d / 2 + 0.02);
+    group.add(screen);
+    return machine;
+  }
+
+  /** Small one-line descriptor under the station name — hidden in Overview. */
+  private stationDetail(group: THREE.Group, text: string, y = 2.0, z = 0): void {
+    const label = htmlLabel(text, 'hl-detail');
+    label.position.set(0, y, z);
+    this.detail(label);
+    group.add(label);
   }
 
   private stationLabel(group: THREE.Group, text: string, x: number, y: number, z: number): void {
-    const label = cardText(text, 3.8, 0.85, { font: '800 40px system-ui' });
+    const label = htmlLabel(text, 'hl-station');
     label.position.set(x, y, z);
     group.add(label);
   }
@@ -241,179 +257,145 @@ export class JourneyWorld {
   }
 
   private buildIntake(): void {
-    const g = this.station('intake', -8, -4);
-    this.deskAt(g, 0, 0);
-    const tray = roundedBox(1.7, 0.1, 1.2, 0xb47b4a, 0.04);
-    tray.position.set(0, 1.18, 0.2);
-    g.add(tray);
-    const stack = paperStack(0, 0, 0, 4);
-    stack.position.set(0, 1.24, 0.2);
-    g.add(stack);
-    const slot = box(1.4, 0.06, 0.9, 0x8a5a37);
-    slot.position.set(0, 1.16, -0.5);
-    g.add(slot);
-    this.stationLabel(g, 'INTAKE', 0, 3.4, 0);
+    const g = this.station('intake', -9, -5);
+    this.consoleAt(g, 0x0f766e);
+    this.stationLabel(g, 'DOCUMENT IN', 0, 2.75, 0);
+    this.stationDetail(g, 'ingest + source metadata');
   }
 
   private buildChunking(): void {
-    const g = this.station('chunking', -8, -0.5);
-    this.deskAt(g, 0, 0);
-    const base = roundedBox(1.2, 0.16, 1.0, 0x78716c, 0.05);
-    base.position.set(-0.7, 1.3, 0.3);
-    g.add(base);
-    const blade = roundedBox(1.0, 0.26, 0.8, 0x94a3b8, 0.04, 0.35);
-    blade.position.set(-0.7, 1.5, 0.3);
-    blade.rotation.z = 0.12;
+    const g = this.station('chunking', -4.5, -5);
+    this.consoleAt(g, 0x0d9488);
+    // Cutter bar that chops the page during the split animation.
+    const blade = box(1.7, 0.1, 0.45, 0x94a3b8);
+    blade.position.set(0, 1.62, 0);
     g.add(blade);
+    const post = box(0.12, 0.4, 0.12, 0x64748b);
+    post.position.set(0.85, 1.42, 0);
+    g.add(post);
     this.bladeMesh = blade;
-    const handle = cylinder(0.05, 0.05, 0.45, 0x44403c);
-    handle.rotation.z = Math.PI / 2;
-    handle.position.set(-0.7, 1.78, 0.3);
-    g.add(handle);
-    const p = pencil(0.9, 1.16, 0.5, 0.4);
-    g.add(p);
-    this.stationLabel(g, 'CHUNKING', 0, 3.4, 0);
+    this.stationLabel(g, 'CHUNKER', 0, 2.75, 0);
+    this.stationDetail(g, 'split + overlap');
   }
 
   private buildEmbedding(): void {
-    const g = this.station('embedding', -8, 3);
-    const grid = new THREE.GridHelper(7, 7, 0xd9cdb8, 0xeadfc9);
-    grid.position.set(0, 0.12, 0);
-    const gridMaterial = grid.material as THREE.Material;
-    gridMaterial.transparent = true;
-    gridMaterial.opacity = 0.6;
-    g.add(grid);
-    // Bounded "meaning space" raised and set back so the token waits on a
-    // clear stage in front of it — nothing sits inside or before the frame.
+    const g = this.station('embedding', 0, -5);
+    this.consoleAt(g, 0x6d28d9);
+    this.stationLabel(g, 'EMBEDDER', 0, 2.75, 0);
+    this.stationDetail(g, 'text → vector');
+
+    // The meaning space lives on its own platform behind this lane —
+    // parented to stationsGroup (not the station) so it stays clear of
+    // every console and still raycasts for point picking.
+    this.vectorSpace.position.copy(VECTOR_SPACE.center);
+    const half = VECTOR_SPACE.half;
     const frame = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(4.8, 2.7, 2.6)),
-      new THREE.LineBasicMaterial({ color: 0xb47b4a, transparent: true, opacity: 0.5 })
+      new THREE.EdgesGeometry(
+        new THREE.BoxGeometry(half.x * 2 + 0.8, half.y * 2 + 0.8, half.z * 2 + 0.8)
+      ),
+      new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.55 })
     );
-    frame.position.set(0, 3.0, -1.5);
-    g.add(frame);
+    this.vectorSpace.add(frame);
+    this.vectorPoints.position.set(0, 0, 0);
+    this.vectorLinks.position.set(0, 0, 0);
+    this.vectorLabels.position.set(0, 0, 0);
     this.vectorSpace.add(this.vectorPoints, this.vectorLinks, this.vectorLabels);
-    g.add(this.vectorSpace);
-    const caption = cardText('VECTOR SPACE · illustrative', 4.2, 0.65, {
-      bg: '#fffdf7',
-      fg: '#78716c',
-      font: '700 34px system-ui',
-    });
-    caption.position.set(0, 4.55, -1.5);
-    g.add(caption);
-    this.embedCaption = caption;
-    this.stationLabel(g, 'EMBED MODEL', 0, 5.1, 0);
+    this.stationsGroup.add(this.vectorSpace);
+
+    const caption = htmlLabel('VECTOR SPACE · illustrative', 'hl-caption');
+    caption.name = 'embed-caption';
+    caption.position.set(0, half.y + 1.0, 0);
+    this.vectorSpace.add(caption);
+    this.detail(caption);
   }
 
   private buildCabinet(): void {
-    const g = this.station('cabinet', 0, 3.4);
-    const wood = new THREE.MeshStandardMaterial({ color: 0x9a6a3f, roughness: 0.6 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(4.8, 3.5, 1.7), wood);
-    body.position.set(0, 1.75, 0);
+    const g = this.station('cabinet', 2.4, -0.2, 2.7);
+    // The shared vector database: a low, wide cabinet both lanes read and
+    // write. Kept below station-label height so it never towers over a lane.
+    const body = box(5.6, 1.7, 1.9, 0x334155);
+    body.position.set(0, 1.05, 0);
+    body.castShadow = true;
     g.add(body);
-    const top = roundedBox(5.0, 0.18, 1.9, 0xb47b4a, 0.05);
-    top.position.set(0, 3.6, 0);
+    const plinth = roundedBox(5.9, 0.3, 2.1, 0x78716c, 0.05);
+    plinth.position.y = 0.15;
+    g.add(plinth);
+    const top = roundedBox(5.8, 0.16, 2.0, 0x1e293b, 0.04);
+    top.position.set(0, 1.98, 0);
     g.add(top);
-    // Two slim shelf lines keep the cabinet reading as storage, not a wall.
-    for (const y of [1.35, 2.6]) {
-      const shelf = box(4.5, 0.07, 1.75, 0x7c4f2a);
-      shelf.position.set(0, y, 0.02);
-      g.add(shelf);
-    }
 
     // Record cards: one clear row per stored chunk + vector (rebuilt per
-    // scenario and chunk mode by layoutCabinetRecords).
-    this.cabinetRecords.position.set(0, 0, 0.95);
+    // scenario and chunk mode by layoutCabinetRecords). Faces the query lane.
+    this.cabinetRecords.position.set(0, 0, 1.0);
     g.add(this.cabinetRecords);
     g.userData.contentsGroup = this.cabinetRecords;
+    this.detail(this.cabinetRecords);
 
     // HNSW shortcut layers — the storage-view toggle.
     const shortcuts = new THREE.Group();
     shortcuts.visible = false;
     for (let i = 0; i < 3; i++) {
       const layer = roundedBox(3.6 - i * 0.5, 0.1, 0.5 - i * 0.08, [0x0f766e, 0x14b8a6, 0x67e8f9][i], 0.03);
-      layer.position.set(0, 3.95 + i * 0.32, 0.4);
+      layer.position.set(0, 2.35 + i * 0.3, 0.4);
       shortcuts.add(layer);
     }
-    const shortcutLabel = cardText('HNSW shortcut layers', 2.8, 0.7);
-    shortcutLabel.position.set(0, 5.1, 0.4);
+    const shortcutLabel = htmlLabel('HNSW shortcut layers', 'hl-caption');
+    shortcutLabel.position.set(0, 3.45, 0.4);
     shortcuts.add(shortcutLabel);
     g.add(shortcuts);
     g.userData.shortcutsGroup = shortcuts;
+    this.detail(shortcuts);
 
-    this.stationLabel(g, 'VECTOR CABINET', 0, 5.9, 0);
+    this.stationLabel(g, 'VECTOR DB', 0, 2.8, 0);
+    this.stationDetail(g, 'vectors + payload · shared', 2.3, 1.1);
   }
 
   private buildQuestionDesk(): void {
-    const g = this.station('question', 8, -4);
-    this.deskAt(g, 0, 0, 0xd6b493);
-    const stand = cylinder(0.05, 0.07, 0.5, 0x8a5a37);
-    stand.position.set(0, 1.45, 0.3);
-    g.add(stand);
-    this.stationLabel(g, 'QUESTION DESK', 0, 3.4, 0);
+    const g = this.station('question', -9, 3.5);
+    this.consoleAt(g, 0xd97706);
+    this.stationLabel(g, 'QUESTION IN', 0, 2.75, 0);
+    this.stationDetail(g, 'the user’s question');
   }
 
   private buildSearchGateway(): void {
-    const g = this.station('search', 8, -0.5);
-    const stone = new THREE.MeshStandardMaterial({ color: 0xb8a88f, roughness: 0.8 });
-    for (const dx of [-1.6, 1.6]) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3.0, 0.5), stone);
-      pillar.position.set(dx, 1.5, 0);
-      pillar.castShadow = true;
-      g.add(pillar);
-    }
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.5, 0.6), stone);
-    beam.position.set(0, 3.2, 0);
-    beam.castShadow = true;
-    g.add(beam);
-    const sign = cardText('SEARCH', 2.2, 0.7, { fg: '#0f766e', font: '800 40px system-ui' });
-    sign.position.set(0, 3.9, 0);
-    g.add(sign);
-    const pad = cylinder(1.5, 1.5, 0.06, 0xd8b48f, 0.95);
-    pad.scale.z = 0.6;
-    pad.position.set(0, 0.03, 0.4);
-    g.add(pad);
-    this.stationLabel(g, 'SEARCH GATEWAY', 0, 4.8, 0);
+    const g = this.station('search', -4.5, 3.5);
+    this.consoleAt(g, 0xea580c, { w: 2.6, d: 1.7 });
+    // Query embedding happens here: a small "q → vec" tag on the console.
+    const tag = htmlLabel('query → vector', 'hl-note');
+    tag.position.set(0, 1.55, 0.4);
+    this.detail(tag);
+    g.add(tag);
+    this.stationLabel(g, 'RETRIEVER', 0, 2.75, 0);
+    this.stationDetail(g, 'embed query + search DB');
   }
 
   private buildRankingTray(): void {
-    const g = this.station('ranking', 8, 2.6);
-    const tray = roundedBox(3.2, 0.35, 1.5, 0x9a6a3f, 0.06);
-    tray.position.set(0, 0.95, 0);
-    g.add(tray);
-    for (const dx of [-1.5, 1.5]) {
-      const lip = box(0.12, 0.4, 1.5, 0x7c4f2a);
-      lip.position.set(dx, 1.15, 0);
-      g.add(lip);
-    }
-    const scaleBar = box(2.8, 0.05, 0.08, 0xd97706);
-    scaleBar.position.set(0, 1.32, -0.4);
+    const g = this.station('ranking', 4.5, 3.5);
+    // A low sorting table: retrieved cards rest on the slab at y ≈ 1.15.
+    const plinth = roundedBox(3.0, 0.3, 1.7, 0x78716c, 0.05);
+    plinth.position.y = 0.15;
+    g.add(plinth);
+    const slab = roundedBox(2.9, 0.18, 1.6, 0xb45309, 0.05);
+    slab.position.y = 1.06;
+    g.add(slab);
+    const scaleBar = box(2.5, 0.05, 0.08, 0xd97706);
+    scaleBar.position.set(0, 1.32, -0.5);
     g.add(scaleBar);
-    this.stationLabel(g, 'RANKING TRAY', 0, 3.2, 0);
+    this.stationLabel(g, 'RERANKER', 0, 2.75, 0);
+    this.stationDetail(g, 'score + top-k');
   }
 
   private buildWriterDesk(): void {
-    const g = this.station('writer', 9, 5.6);
-    this.deskAt(g, 0, 0);
-    const typewriter = roundedBox(1.6, 1.0, 1.1, 0x6d28d9, 0.08);
-    typewriter.position.set(-0.6, 1.7, 0.2);
-    g.add(typewriter);
-    const roller = cylinder(0.08, 0.08, 1.3, 0x4c1d95, 0.5);
-    roller.rotation.z = Math.PI / 2;
-    roller.position.set(-0.6, 2.28, 0.2);
-    g.add(roller);
-    const sheet = box(1.2, 0.02, 0.85, 0xfffdf7);
-    sheet.position.set(-0.6, 2.1, -0.35);
-    sheet.rotation.x = -0.5;
-    g.add(sheet);
-    const lamp = deskLamp(0.9);
-    lamp.position.set(1.3, 1.14, 0.7);
-    g.add(lamp);
-    const promptSlot = box(1.0, 0.05, 0.7, 0xfef3c7);
-    promptSlot.position.set(0.9, 1.35, 0.4);
-    promptSlot.rotation.y = -0.2;
+    const g = this.station('writer', 9, 3.5);
+    this.consoleAt(g, 0x7c3aed);
+    // Prompt-stack slot where the ranked cards land before generation.
+    const promptSlot = box(1.1, 0.06, 0.75, 0xfef3c7);
+    promptSlot.position.set(0, 1.42, 0.35);
+    promptSlot.rotation.y = -0.15;
     g.add(promptSlot);
     g.userData.promptSlot = promptSlot;
-    this.stationLabel(g, "WRITER'S DESK", 0, 3.6, 0);
+    this.stationLabel(g, 'GENERATOR', 0, 2.75, 0);
+    this.stationDetail(g, 'prompt → cited answer');
   }
 
   // ------------------------------------------------------------------
@@ -421,22 +403,28 @@ export class JourneyWorld {
   // ------------------------------------------------------------------
 
   private buildRoutes(): void {
+    // Indexing lane: document enters on the left, ends stored at the DB.
     this.docRoute = this.makeRoute(
       [
-        v3(-11.5, 0.06, -6.5),
+        v3(-12, 0.06, -5),
         STATION_POS.intake,
         STATION_POS.chunking,
         STATION_POS.embedding,
-        v3(0, 0.06, 4.3),
+        v3(1.2, 0.06, -2.2),
+        v3(2.4, 0.06, 1.3),
       ],
       0x0f766e
     );
+    // Query lane: question enters on the left, retrieves from the shared
+    // DB at centre, then reranks and generates on the right.
     this.questionRoute = this.makeRoute(
       [
-        v3(11.5, 0.06, -6.5),
+        v3(-12, 0.06, 3.5),
         STATION_POS.question,
         STATION_POS.search,
-        v3(0.9, 0.06, 4.3),
+        v3(1.2, 0.06, 2.4),
+        v3(2.4, 0.06, 1.3),
+        v3(3.4, 0.06, 3.2),
         STATION_POS.ranking,
         STATION_POS.writer,
       ],
@@ -492,7 +480,7 @@ export class JourneyWorld {
     tail.rotation.x = Math.PI;
     tail.position.set(0, -0.35, 0.1);
     this.questionToken.add(bubble, tail);
-    const bubbleLabel = cardText('', 2.6, 0.8);
+    const bubbleLabel = htmlLabel('', 'hl-question');
     bubbleLabel.position.set(0, 0.15, 0.16);
     bubbleLabel.name = 'bubble-label';
     this.questionToken.add(bubbleLabel);
@@ -506,12 +494,12 @@ export class JourneyWorld {
     const scenario = this.scenario;
     // Document card label.
     this.docCard.traverse((object) => {
-      if (object instanceof THREE.Sprite && object.name === 'doc-label') {
+      if (object.name === 'doc-label') {
         this.docCard.remove(object);
         disposeTree(object);
       }
     });
-    const docLabel = cardText(scenario.documentLabel, 2.6, 0.85);
+    const docLabel = htmlLabel(scenario.documentLabel, 'hl-doc');
     docLabel.name = 'doc-label';
     docLabel.position.set(0, 0.75, 0);
     this.docCard.add(docLabel);
@@ -526,7 +514,7 @@ export class JourneyWorld {
     const shortQuestion = scenario.question.length > 42
       ? `${scenario.question.slice(0, 40)}…`
       : scenario.question;
-    const qLabel = cardText(`“${shortQuestion}”`, 2.9, 0.85, { fg: '#92400e' });
+    const qLabel = htmlLabel(`“${shortQuestion}”`, 'hl-question');
     qLabel.name = 'bubble-label';
     qLabel.position.set(0, 0.15, 0.17);
     this.questionToken.add(qLabel);
@@ -593,7 +581,7 @@ export class JourneyWorld {
       card.userData.chunkId = chunk.id;
       card.userData.relevant = chunk.relevant;
       unit.add(card);
-      const label = cardText(chunk.label, 1.3, 0.42, { font: '700 30px system-ui' });
+      const label = htmlLabel(chunk.label, 'hl-chunk');
       label.position.set(0, 0.62, 0);
       unit.add(label);
       if (i < n - 1) {
@@ -633,11 +621,7 @@ export class JourneyWorld {
       zone.position.set(zoneX, 0.16, 0.04);
       this.chunkOverlap.add(zone);
     }
-    const tag = cardText('overlap keeps context', 2.4, 0.5, {
-      bg: '#fffbeb',
-      fg: '#b45309',
-      font: '700 30px system-ui',
-    });
+    const tag = htmlLabel('overlap keeps context', 'hl-note');
     tag.position.set(0, 1.0, 0.15);
     this.chunkOverlap.add(tag);
   }
@@ -688,14 +672,15 @@ export class JourneyWorld {
     const segments: number[] = [];
     const colors: number[] = [];
 
+    const half = VECTOR_SPACE.half;
     this.embedItems.forEach((item, index) => {
       const color = new THREE.Color(item.color);
-      // Item coords are normalized; map them into the raised frame interior
-      // so the token's stage in front of the space stays clear.
+      // Item coords are normalized stand-ins; map them into the dedicated
+      // platform's interior (local space — the group sits at VECTOR_SPACE).
       const pos = new THREE.Vector3(
-        clampNum(item.x, -2.2, 2.2),
-        clampNum(item.y + 1.15, 1.8, 4.15),
-        clampNum(item.z - 1.2, -2.5, -0.35)
+        clampNum(item.x / 2.4, -1, 1) * half.x,
+        clampNum((item.y - 1.7) / 1.5, -1, 1) * half.y,
+        clampNum(item.z / 1.4, -1, 1) * half.z
       );
       const point = sphere(item.radius, item.color, 0.45);
       point.position.copy(pos);
@@ -703,12 +688,21 @@ export class JourneyWorld {
       point.userData.embedIndex = index;
       // Generous invisible hit sphere so small points stay tappable.
       const hit = new THREE.Mesh(
-        new THREE.SphereGeometry(Math.max(0.26, item.radius * 2.6), 8, 8),
+        new THREE.SphereGeometry(Math.max(0.3, item.radius * 2.6), 8, 8),
         new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
       );
       hit.userData.embedIndex = index;
       point.add(hit);
       this.vectorPoints.add(point);
+
+      // Every point carries its chunk name on a small floating tag. In tiny
+      // mode only the inspected point keeps its tag (applyPointTagVisibility).
+      const tag = htmlLabel(item.label, 'hl-point');
+      tag.center.set(0.5, 1);
+      tag.userData.pointIndex = index;
+      tag.userData.cluster = item.cluster;
+      tag.position.set(pos.x, pos.y + item.radius + 0.18, pos.z);
+      this.vectorLabels.add(tag);
 
       const members = clusterMembers.get(item.cluster) ?? [];
       for (const other of members) {
@@ -746,18 +740,30 @@ export class JourneyWorld {
       const centroid = members
         .reduce((acc, member) => acc.add(member.point), new THREE.Vector3())
         .divideScalar(members.length);
-      const label = cardText(cluster, Math.min(3.4, 1.0 + cluster.length * 0.11), 0.55, {
-        bg: '#fffdf7',
-        fg: '#44403c',
-        font: '700 30px system-ui',
-      });
+      const label = htmlLabel(cluster, 'hl-cluster');
       label.userData.cluster = cluster;
-      label.position.set(centroid.x, Math.min(4.1, centroid.y + 0.55), centroid.z);
+      label.position.set(centroid.x, Math.min(half.y + 0.2, centroid.y + 0.55), centroid.z);
       this.vectorLabels.add(label);
     }
 
     this.setEmbedContentVisible(false);
     this.settleStoredVectors();
+    this.applyPointTagVisibility();
+  }
+
+  /**
+   * Tiny chunks produce many near-identical fragments, so only the
+   * inspected point keeps its name tag — the rest would collide.
+   */
+  private applyPointTagVisibility(): void {
+    const tiny = this.chunkMode === 'tiny';
+    for (const label of this.vectorLabels.children) {
+      const obj = label as CSS2DObject;
+      const pointIndex = obj.userData.pointIndex as number | undefined;
+      if (pointIndex === undefined) continue;
+      obj.element.style.visibility =
+        tiny && pointIndex !== this.vectorSelectionIndex ? 'hidden' : '';
+    }
   }
 
   private setEmbedContentVisible(visible: boolean): void {
@@ -807,8 +813,9 @@ export class JourneyWorld {
     proxy.add(card);
     const short =
       item.label.length > 16 ? `${item.label.slice(0, 15)}…` : item.label;
-    const label = cardText(short, 1.3, 0.34, { font: '700 26px system-ui' });
-    label.position.set(0, 0.5, 0);
+    const label = htmlLabel(short, 'hl-point');
+    label.center.set(0.5, 1);
+    label.position.set(0, 0.55, 0);
     proxy.add(label);
     return proxy;
   }
@@ -901,26 +908,36 @@ export class JourneyWorld {
       if (active) activeClusters.add(item.cluster);
     });
     for (const label of this.vectorLabels.children) {
-      const sprite = label as THREE.Sprite;
-      const cluster = sprite.userData.cluster as string | undefined;
-      sprite.material.opacity =
-        !dimUnrelated || (cluster !== undefined && activeClusters.has(cluster)) ? 1 : 0.15;
+      const obj = label as CSS2DObject;
+      const pointIndex = obj.userData.pointIndex as number | undefined;
+      const cluster = obj.userData.cluster as string | undefined;
+      // Per-point tags follow their own chunk's relevance; cluster labels
+      // stay lit while any member of the cluster can answer.
+      const active =
+        pointIndex !== undefined
+          ? !dimUnrelated || this.embedItems[pointIndex]?.relevant === true
+          : !dimUnrelated || (cluster !== undefined && activeClusters.has(cluster));
+      obj.element.style.opacity = active ? '1' : '0.15';
     }
     // Stored record cards answer the same relevance question.
     for (const entry of this.cabinetRecordEntries) {
       const material = entry.card.material as THREE.MeshStandardMaterial;
       material.transparent = true;
       material.opacity = !dimUnrelated || entry.relevant ? 1 : 0.15;
+      const alpha = material.opacity.toString();
+      for (const el of entry.labels) el.style.opacity = alpha;
     }
     this.vectorLinksDimmed = dimUnrelated;
   }
 
   /** Highlight the inspected vector point (null clears the highlight). */
   setVectorSelection(index: number | null): void {
+    this.vectorSelectionIndex = index;
     this.vectorPoints.children.forEach((point, i) => {
       const material = (point as THREE.Mesh).material as THREE.MeshStandardMaterial;
       material.emissive.setHex(i === index ? 0x92400e : 0x000000);
     });
+    this.applyPointTagVisibility();
   }
 
   /** Data for the pick chips/detail card of vector point `index`. */
@@ -953,14 +970,18 @@ export class JourneyWorld {
 
     const items = this.embedItems;
     if (items.length === 0) return;
-    const cols = 2;
+    const cols = 3;
     const rows = Math.ceil(items.length / cols);
-    const cardW = 2.0;
-    const cardH = 0.46;
+    // Fit the grid inside the low cabinet face (local y ≈ 0.45..1.85): three
+    // columns keep the row count down so cards stay readable.
+    const maxGridH = 1.4;
+    const slotH = Math.min(0.6, maxGridH / rows);
+    const cardH = slotH - 0.1;
+    const cardW = 1.5;
     const slotW = cardW + 0.24;
-    const slotH = cardH + 0.22;
     const originX = -((cols - 1) * slotW) / 2;
-    const originY = 0.85 + ((rows - 1) * slotH) / 2;
+    const gridMidY = 1.15;
+    const originY = gridMidY + ((rows - 1) * slotH) / 2;
 
     items.forEach((item, index) => {
       const col = index % cols;
@@ -980,29 +1001,29 @@ export class JourneyWorld {
       // vector values — same numbers the pick detail shows.
       for (let bar = 0; bar < 3; bar++) {
         const value = Math.abs(item.numbers[bar] ?? 0);
-        const height = 0.07 + value * 0.24;
+        const height = Math.min(cardH * 0.7, 0.05 + value * cardH * 0.6);
         const glyph = box(0.07, height, 0.05, item.color);
-        glyph.position.set(-0.82 + bar * 0.13, -cardH / 2 + 0.05 + height / 2, 0.07);
+        glyph.position.set(-0.6 + bar * 0.12, -cardH / 2 + 0.04 + height / 2, 0.07);
         group.add(glyph);
       }
 
-      const label = cardText(item.label, 1.5, 0.36, {
-        font: '700 26px system-ui',
-        fg: item.relevant ? '#0f766e' : '#292524',
-      });
-      label.position.set(0.38, 0.1, 0.07);
+      const label = htmlLabel(item.label, 'hl-record');
+      label.element.style.color = item.relevant ? '#0f766e' : '#292524';
+      label.position.set(0.18, cardH * 0.22, 0.12);
       group.add(label);
 
-      const source = cardText(item.source, 1.5, 0.3, {
-        fg: '#78716c',
-        font: '500 22px system-ui',
-        bare: true,
-      });
-      source.position.set(0.38, -0.14, 0.07);
-      group.add(source);
+      // Dense grids (tiny mode) shrink cards below readable two-line height —
+      // keep just the section label; the source stays in the pick detail.
+      const els = [label.element];
+      if (cardH >= 0.4) {
+        const source = htmlLabel(item.source, 'hl-record-src');
+        source.position.set(0.18, -cardH * 0.28, 0.12);
+        group.add(source);
+        els.push(source.element);
+      }
 
       this.cabinetRecords.add(group);
-      this.cabinetRecordEntries.push({ card, relevant: item.relevant });
+      this.cabinetRecordEntries.push({ card, relevant: item.relevant, labels: els });
     });
   }
 
@@ -1023,7 +1044,7 @@ export class JourneyWorld {
     this.rankBadges = [];
   }
 
-  private rankBadges: THREE.Sprite[] = [];
+  private rankBadges: CSS2DObject[] = [];
 
   private buildRetrievedCards(): void {
     this.clearRetrievedCards();
@@ -1045,10 +1066,8 @@ export class JourneyWorld {
       card.userData.chunkId = chunk.id;
       card.userData.relevant = chunk.relevant;
       group.add(card);
-      const label = cardText(chunk.label, 1.25, 0.4, {
-        font: '700 30px system-ui',
-        fg: aligned ? '#292524' : '#b91c1c',
-      });
+      const label = htmlLabel(chunk.label, 'hl-chunk');
+      if (!aligned) label.element.style.color = '#b91c1c';
       label.position.set(0, 0.55, 0);
       group.add(label);
       if (!aligned) {
@@ -1070,7 +1089,7 @@ export class JourneyWorld {
       this.retrievedGroup.add(group);
       this.retrievedCards.push(group);
 
-      const rankBadge = badgeText(`${i + 1}`, '#b45309');
+      const rankBadge = htmlLabel(`${i + 1}`, 'hl-rank');
       rankBadge.position.set(group.position.x, 2.1, group.position.z);
       rankBadge.visible = false;
       this.retrievedGroup.add(rankBadge);
@@ -1110,7 +1129,9 @@ export class JourneyWorld {
       bg = '#fffbeb';
       fg = '#92400e';
     }
-    const sprite = cardText(text, 3.4, 1.0, { bg, fg, font: '800 34px system-ui' });
+    const sprite = htmlLabel(text, 'hl-answer');
+    sprite.element.style.background = bg;
+    sprite.element.style.color = fg;
     sprite.position.set(WRITER_POS.x, 3.7, WRITER_POS.z);
     this.answerGroup.add(sprite);
     this.answerSprite = sprite;
@@ -1165,6 +1186,10 @@ export class JourneyWorld {
       if (contents) contents.visible = embedStored && view !== 'shortcuts';
       if (shortcuts) shortcuts.visible = view === 'shortcuts';
     }
+
+    // The embedding stop looks past the DB at the vector-space platform —
+    // fade the cabinet so it doesn't fill the foreground.
+    this.setCabinetFade(stepId === 'doc-embed' ? 0.15 : 1);
 
     // Query-vector badge once the question has been embedded (search onward).
     const inQuestionEarly = chapter === 'question';
@@ -1236,13 +1261,57 @@ export class JourneyWorld {
     });
   }
 
-  private makeQueryBadge(mode: string): THREE.Sprite {
+  /**
+   * Fade the whole VECTOR DB station (meshes and HTML labels) — used at the
+   * embedding stop so the cabinet doesn't block the vector-space view.
+   * Original material values are restored when opacity returns to 1.
+   */
+  private setCabinetFade(opacity: number): void {
+    const group = this.stations.get('cabinet')?.group;
+    if (!group) return;
+    group.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        const material = object.material as THREE.Material & {
+          opacity: number;
+          transparent: boolean;
+        };
+        if (opacity >= 1) {
+          const restore = object.userData.fadeRestore as
+            | { opacity: number; transparent: boolean }
+            | undefined;
+          if (restore) {
+            material.opacity = restore.opacity;
+            material.transparent = restore.transparent;
+            object.userData.fadeRestore = undefined;
+          }
+        } else {
+          if (object.userData.fadeRestore === undefined) {
+            object.userData.fadeRestore = {
+              opacity: material.opacity,
+              transparent: material.transparent,
+            };
+          }
+          const base = (
+            object.userData.fadeRestore as { opacity: number }
+          ).opacity;
+          material.transparent = true;
+          material.opacity = base * opacity;
+        }
+      } else if (object instanceof CSS2DObject) {
+        object.element.style.opacity = opacity >= 1 ? '' : opacity.toString();
+      }
+    });
+  }
+
+  private makeQueryBadge(mode: string): CSS2DObject {
     const labels: Record<string, string> = {
       hybrid: 'query vector · hybrid',
       dense: 'query vector · dense',
       mismatch: 'query vector · WRONG MODEL',
     };
-    return badgeText(labels[mode] ?? 'query vector', mode === 'mismatch' ? '#b91c1c' : '#0f766e');
+    const badge = htmlLabel(labels[mode] ?? 'query vector', mode === 'mismatch' ? 'hl-note' : 'hl-badge');
+    badge.element.style.color = mode === 'mismatch' ? '#b91c1c' : '#0f766e';
+    return badge;
   }
 
   /** Ensure the document's chunk cards sit in the cabinet drawer. */
@@ -1673,14 +1742,14 @@ export class JourneyWorld {
         if (instant || this.retrievedCards.length === 0) {
           this.layoutRetrievedSlots();
         } else {
-          // Cards start packed inside the cabinet, then slide out on the
-          // follow-up leg toward the sorting tray.
+          // Cards start packed at the database face, then slide out on the
+          // follow-up leg toward the reranker.
           const n = this.retrievedCards.length;
           this.retrievedCards.forEach((card, i) => {
             card.position.set(
-              0.2 + (i - (n - 1) / 2) * 0.22,
-              1.35 + (i % 2) * 0.12,
-              3.55 + (i % 3) * 0.12
+              2.4 + (i - (n - 1) / 2) * 0.22,
+              1.45 + (i % 2) * 0.12,
+              1.55 + (i % 3) * 0.12
             );
             card.rotation.set(0, 0, 0);
           });

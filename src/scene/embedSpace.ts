@@ -128,7 +128,7 @@ export function buildEmbedItems(scenario: Scenario, mode: EmbedMode): EmbedItem[
           y: clamp(chunk.meaning.y + jitter(key, 2, 0.35), 0.55, 3.1),
           z: clamp(chunk.meaning.z + jitter(key, 3, 0.4), -1.1, 1.3),
           color: mixHex(base, CLARITY_GRAY, 0.55),
-          radius: 0.06,
+          radius: 0.1,
           numbers: vecNumbers(key),
           link: false,
         });
@@ -158,7 +158,7 @@ export function buildEmbedItems(scenario: Scenario, mode: EmbedMode): EmbedItem[
         y: clamp(mean((chunk) => chunk.meaning.y), 0.6, 3.1),
         z: clamp(mean((chunk) => chunk.meaning.z), -1.1, 1.3),
         color: mixHex(avgHex(memberColors), CLARITY_GRAY, 0.25),
-        radius: 0.17,
+        radius: 0.24,
         numbers: vecNumbers(key),
         link: false,
       });
@@ -179,7 +179,7 @@ export function buildEmbedItems(scenario: Scenario, mode: EmbedMode): EmbedItem[
       y: chunk.meaning.y,
       z: chunk.meaning.z,
       color: colorFor(chunk.meaning.cluster),
-      radius: 0.1,
+      radius: 0.16,
       numbers: vecNumbers(chunk.id),
       link: true,
     });
