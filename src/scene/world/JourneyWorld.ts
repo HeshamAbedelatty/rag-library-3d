@@ -4,6 +4,8 @@ import type { Scenario } from '../../data/scenarios';
 import type { ChapterId, JourneyStep } from '../../data/journey';
 import { getStepById } from '../../data/journey';
 import { getRetrievedCards } from '../../state/scenarioOutcome';
+import { buildEmbedItems } from '../embedSpace';
+import type { EmbedItem, EmbedMode, VectorPickInfo } from '../embedSpace';
 import { planStep } from '../journeyPlan';
 import type { StepPlan } from '../journeyPlan';
 import {
@@ -31,6 +33,10 @@ const TRAY_POS = STATION_POS.ranking;
 const WRITER_POS = STATION_POS.writer;
 const TOKEN_SPEED = 3.4; // world units per second
 
+function clampNum(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
 interface Tween {
   obj: THREE.Object3D;
   from: THREE.Vector3;
@@ -38,6 +44,9 @@ interface Tween {
   t: number;
   dur: number;
   delay: number;
+  /** Optional uniform scale animation (e.g. a vector point growing in). */
+  fromScale?: number;
+  toScale?: number;
   onDone?: () => void;
 }
 
@@ -63,14 +72,37 @@ export class JourneyWorld {
   private readonly stations = new Map<string, Station>();
   private tweens: Tween[] = [];
   private clock = 0;
+  private promptTimer: number | null = null;
 
   // Tokens
   private readonly documentToken = new THREE.Group();
   private readonly docCard = new THREE.Group();
   private readonly chunkCards = new THREE.Group();
   private readonly chunkBadges = new THREE.Group();
+  private readonly chunkOverlap = new THREE.Group();
+  private overlapMaterials: THREE.MeshBasicMaterial[] = [];
+  private bladeMesh: THREE.Mesh | null = null;
+  private chunkModeChanged = false;
   private readonly questionToken = new THREE.Group();
   private readonly queryBadge = new THREE.Group();
+  // Vector space at the embedding station: chunk vectors as clustered points.
+  private readonly vectorSpace = new THREE.Group();
+  private readonly vectorPoints = new THREE.Group();
+  private readonly vectorLinks = new THREE.Group();
+  private readonly vectorLabels = new THREE.Group();
+  private vectorLinksLine: THREE.LineSegments | null = null;
+  private embedLinkMaterial: THREE.LineBasicMaterial | null = null;
+  private vectorLinksDimmed = false;
+  private embedItems: EmbedItem[] = [];
+  private embedCaption: THREE.Sprite | null = null;
+  // World-space proxy cards flying into the vector space during doc-embed.
+  private readonly embedFlight = new THREE.Group();
+  private embedDirty = false;
+  // Cabinet record cards: one clear row per stored chunk/vector.
+  private readonly cabinetRecords = new THREE.Group();
+  private cabinetRecordEntries: { card: THREE.Mesh; relevant: boolean }[] = [];
+  // Detail objects hidden while the Overview camera shows both routes.
+  private readonly overviewDetails: THREE.Object3D[] = [];
   private readonly retrievedGroup = new THREE.Group();
   private readonly retrievedCards: THREE.Group[] = [];
   private readonly answerGroup = new THREE.Group();
@@ -84,19 +116,37 @@ export class JourneyWorld {
   private legGlow: THREE.Mesh | null = null;
   private overviewMode = false;
 
-  private chunkMode = 'just-right';
+  private chunkMode: EmbedMode = 'just-right';
 
   constructor() {
     this.group.add(this.stationsGroup);
     this.buildStations();
     this.buildRoutes();
     this.buildTokens();
-    this.group.add(this.documentToken, this.questionToken, this.retrievedGroup, this.answerGroup);
+    this.group.add(
+      this.documentToken,
+      this.questionToken,
+      this.retrievedGroup,
+      this.answerGroup,
+      this.embedFlight
+    );
     this.documentToken.position.set(-11.5, 1.35, -6.5);
     this.questionToken.position.set(11.5, 1.35, -6.5);
     this.questionToken.visible = false;
     this.retrievedGroup.visible = false;
     this.answerGroup.visible = false;
+    this.overviewDetails.push(
+      this.vectorSpace,
+      this.chunkOverlap,
+      this.docCard,
+      this.chunkCards,
+      this.chunkBadges,
+      this.questionToken,
+      this.retrievedGroup,
+      this.answerGroup,
+      this.cabinetRecords
+    );
+    if (this.embedCaption) this.overviewDetails.push(this.embedCaption);
     this.setScenario(0);
     this.setStepVisual('doc-intake');
     const firstStep = getStepById('doc-intake');
@@ -121,8 +171,11 @@ export class JourneyWorld {
     this.selections = selections;
     const mode = this.selectionFor('doc-chunks', 0);
     if (mode === 'tiny' || mode === 'huge' || mode === 'just-right') {
+      if (mode !== this.chunkMode) this.chunkModeChanged = true;
       this.chunkMode = mode;
       this.layoutChunkCards();
+      this.layoutVectorSpace();
+      this.layoutCabinetRecords();
     }
   }
 
@@ -171,7 +224,7 @@ export class JourneyWorld {
   }
 
   private stationLabel(group: THREE.Group, text: string, x: number, y: number, z: number): void {
-    const label = cardText(text, 3.4, 0.8, { font: '800 36px system-ui' });
+    const label = cardText(text, 3.8, 0.85, { font: '800 40px system-ui' });
     label.position.set(x, y, z);
     group.add(label);
   }
@@ -212,6 +265,7 @@ export class JourneyWorld {
     blade.position.set(-0.7, 1.5, 0.3);
     blade.rotation.z = 0.12;
     g.add(blade);
+    this.bladeMesh = blade;
     const handle = cylinder(0.05, 0.05, 0.45, 0x44403c);
     handle.rotation.z = Math.PI / 2;
     handle.position.set(-0.7, 1.78, 0.3);
@@ -229,86 +283,64 @@ export class JourneyWorld {
     gridMaterial.transparent = true;
     gridMaterial.opacity = 0.6;
     g.add(grid);
-    const colors = [0x0f766e, 0x14b8a6, 0x6366f1, 0xd97706];
-    const positions: THREE.Vector3[] = [];
-    for (let i = 0; i < 14; i++) {
-      const dot = sphere(0.13, colors[i % colors.length], 0.45);
-      dot.position.set(
-        -2.4 + (i % 5) * 1.15 + (i % 3) * 0.14,
-        0.4 + (i % 4) * 0.5,
-        -1.6 + Math.floor(i / 5) * 1.5
-      );
-      positions.push(dot.position.clone());
-      g.add(dot);
-    }
-    for (let i = 0; i < positions.length; i++) {
-      for (let j = i + 1; j < positions.length; j++) {
-        if (positions[i].distanceTo(positions[j]) < 1.1) {
-          const a = positions[i];
-          const b = positions[j];
-          const mid = a.clone().add(b).multiplyScalar(0.5);
-          const len = a.distanceTo(b);
-          const link = box(0.03, 0.03, len, 0xcbb89a);
-          link.position.copy(mid);
-          link.lookAt(b.x, b.y, b.z);
-          link.rotateX(Math.PI / 2);
-          g.add(link);
-        }
-      }
-    }
-    const lens = roundedBox(0.16, 2.6, 2.6, 0x67e8f9, 0.05);
-    lens.position.set(0, 2.3, 0);
-    g.add(lens);
-    this.stationLabel(g, 'EMBEDDING', 0, 4.6, 0);
+    // Bounded "meaning space" raised and set back so the token waits on a
+    // clear stage in front of it — nothing sits inside or before the frame.
+    const frame = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(4.8, 2.7, 2.6)),
+      new THREE.LineBasicMaterial({ color: 0xb47b4a, transparent: true, opacity: 0.5 })
+    );
+    frame.position.set(0, 3.0, -1.5);
+    g.add(frame);
+    this.vectorSpace.add(this.vectorPoints, this.vectorLinks, this.vectorLabels);
+    g.add(this.vectorSpace);
+    const caption = cardText('VECTOR SPACE · illustrative', 4.2, 0.65, {
+      bg: '#fffdf7',
+      fg: '#78716c',
+      font: '700 34px system-ui',
+    });
+    caption.position.set(0, 4.55, -1.5);
+    g.add(caption);
+    this.embedCaption = caption;
+    this.stationLabel(g, 'EMBED MODEL', 0, 5.1, 0);
   }
 
   private buildCabinet(): void {
     const g = this.station('cabinet', 0, 3.4);
     const wood = new THREE.MeshStandardMaterial({ color: 0x9a6a3f, roughness: 0.6 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.2, 1.6), wood);
-    body.position.set(0, 1.6, 0);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(4.8, 3.5, 1.7), wood);
+    body.position.set(0, 1.75, 0);
     g.add(body);
-    const top = roundedBox(4.6, 0.18, 1.8, 0xb47b4a, 0.05);
-    top.position.set(0, 3.3, 0);
+    const top = roundedBox(5.0, 0.18, 1.9, 0xb47b4a, 0.05);
+    top.position.set(0, 3.6, 0);
     g.add(top);
-    for (let i = 0; i < 3; i++) {
-      const face = roundedBox(3.9, 0.72, 0.12, 0xb47b4a, 0.05);
-      face.position.set(0, 0.85 + i * 0.92, 0.82);
-      g.add(face);
-      const handle = cylinder(0.045, 0.045, 0.55, 0x57534e, 0.4);
-      handle.rotation.z = Math.PI / 2;
-      handle.position.set(0, 0.85 + i * 0.92, 0.92);
-      g.add(handle);
+    // Two slim shelf lines keep the cabinet reading as storage, not a wall.
+    for (const y of [1.35, 2.6]) {
+      const shelf = box(4.5, 0.07, 1.75, 0x7c4f2a);
+      shelf.position.set(0, y, 0.02);
+      g.add(shelf);
     }
-    // Payload contents vs HNSW shortcut layers — the storage-view toggle.
-    const contents = new THREE.Group();
-    for (let i = 0; i < 3; i++) {
-      const drawerCard = box(3.2, 0.4, 0.08, i === 1 ? 0xfef3c7 : 0xfffdf7);
-      drawerCard.position.set(0, 0.85 + i * 0.92, 0.9);
-      contents.add(drawerCard);
-      for (let c = 0; c < 4; c++) {
-        const dot = sphere(0.05, [0x0f766e, 0xb45309, 0x6d28d9, 0x1d4ed8][c], 0.5);
-        dot.position.set(-1.35 + c * 0.9, 0.85 + i * 0.92 + 0.14, 0.95);
-        contents.add(dot);
-      }
-    }
-    g.add(contents);
 
+    // Record cards: one clear row per stored chunk + vector (rebuilt per
+    // scenario and chunk mode by layoutCabinetRecords).
+    this.cabinetRecords.position.set(0, 0, 0.95);
+    g.add(this.cabinetRecords);
+    g.userData.contentsGroup = this.cabinetRecords;
+
+    // HNSW shortcut layers — the storage-view toggle.
     const shortcuts = new THREE.Group();
     shortcuts.visible = false;
     for (let i = 0; i < 3; i++) {
       const layer = roundedBox(3.6 - i * 0.5, 0.1, 0.5 - i * 0.08, [0x0f766e, 0x14b8a6, 0x67e8f9][i], 0.03);
-      layer.position.set(0, 3.75 + i * 0.32, 0.4);
+      layer.position.set(0, 3.95 + i * 0.32, 0.4);
       shortcuts.add(layer);
     }
     const shortcutLabel = cardText('HNSW shortcut layers', 2.8, 0.7);
-    shortcutLabel.position.set(0, 4.9, 0.4);
+    shortcutLabel.position.set(0, 5.1, 0.4);
     shortcuts.add(shortcutLabel);
     g.add(shortcuts);
-    g.userData.contentsGroup = contents;
     g.userData.shortcutsGroup = shortcuts;
 
-    this.stationLabel(g, 'VECTOR CABINET', 0, 5.4, 0);
+    this.stationLabel(g, 'VECTOR CABINET', 0, 5.9, 0);
   }
 
   private buildQuestionDesk(): void {
@@ -444,7 +476,9 @@ export class JourneyWorld {
 
     this.chunkCards.position.y = 0.1;
     this.chunkBadges.position.y = 0.1;
-    this.documentToken.add(this.chunkCards, this.chunkBadges);
+    this.chunkOverlap.position.y = 0.1;
+    this.chunkOverlap.visible = false;
+    this.documentToken.add(this.chunkCards, this.chunkBadges, this.chunkOverlap);
     this.chunkCards.visible = false;
     this.chunkBadges.visible = false;
 
@@ -501,55 +535,111 @@ export class JourneyWorld {
     this.layoutChunkCards();
     this.clearRetrievedCards();
     this.layoutAnswer();
+    this.layoutVectorSpace();
+    this.layoutCabinetRecords();
+    // A scenario swap while parked on the embedding stop replays the flight.
+    if (this.currentStepId === 'doc-embed') this.embedDirty = true;
+  }
+
+  /** Tag a chunk unit with the transform the fan animation returns to. */
+  private tagChunkUnit(unit: THREE.Group): void {
+    unit.userData.homePos = unit.position.clone();
+    unit.userData.homeRotY = unit.rotation.y;
   }
 
   /** Rebuild the chunk cards for the current scenario and chunk-size mode. */
   private layoutChunkCards(): void {
     disposeTree(this.chunkCards);
-    disposeTree(this.chunkBadges);
     this.chunkCards.clear();
-    this.chunkBadges.clear();
     const chunks = this.scenario.chunks;
     const n = chunks.length;
 
     if (this.chunkMode === 'tiny') {
       // Many thin context-starved slivers.
       for (let i = 0; i < n * 2; i++) {
+        const unit = new THREE.Group();
+        unit.position.set((i - (n * 2 - 1) / 2) * 0.36, 0, (i % 3 - 1) * 0.14);
+        unit.rotation.y = (i % 3 - 1) * 0.1;
         const strip = roundedBox(0.3, 0.04, 0.85, 0xfef3c7, 0.015);
-        strip.position.set((i - (n * 2 - 1) / 2) * 0.36, 0, (i % 3 - 1) * 0.14);
-        strip.rotation.y = (i % 3 - 1) * 0.1;
-        this.chunkCards.add(strip);
+        unit.add(strip);
+        this.tagChunkUnit(unit);
+        this.chunkCards.add(unit);
       }
+      this.layoutChunkOverlap();
       return;
     }
     if (this.chunkMode === 'huge') {
       const slabs = Math.max(1, Math.ceil(n / 2));
       for (let i = 0; i < slabs; i++) {
+        const unit = new THREE.Group();
+        unit.position.set((i - (slabs - 1) / 2) * 1.7, 0, (i % 2) * 0.15);
         const slab = roundedBox(1.5, 0.1, 1.1, 0xfde68a, 0.05);
-        slab.position.set((i - (slabs - 1) / 2) * 1.7, 0, (i % 2) * 0.15);
-        this.chunkCards.add(slab);
+        unit.add(slab);
+        this.tagChunkUnit(unit);
+        this.chunkCards.add(unit);
       }
+      this.layoutChunkOverlap();
       return;
     }
 
     // Just right: one overlapping card per chunk with its section label.
     for (let i = 0; i < n; i++) {
       const chunk = chunks[i];
+      const unit = new THREE.Group();
+      unit.position.set((i - (n - 1) / 2) * 0.72, 0, (i % 2) * 0.1);
+      unit.rotation.y = (i - (n - 1) / 2) * 0.05;
+
       const card = roundedBox(0.95, 0.055, 1.15, i % 2 === 0 ? 0xfef3c7 : 0xf0fdfa, 0.02);
-      card.position.set((i - (n - 1) / 2) * 0.72, 0, (i % 2) * 0.1);
-      card.rotation.y = (i - (n - 1) / 2) * 0.05;
       card.userData.chunkId = chunk.id;
       card.userData.relevant = chunk.relevant;
-      this.chunkCards.add(card);
+      unit.add(card);
       const label = cardText(chunk.label, 1.3, 0.42, { font: '700 30px system-ui' });
-      label.position.set(card.position.x, 0.62, card.position.z);
-      this.chunkCards.add(label);
+      label.position.set(0, 0.62, 0);
+      unit.add(label);
       if (i < n - 1) {
         const ribbon = roundedBox(0.28, 0.04, 0.35, 0x0f766e, 0.015);
-        ribbon.position.set(card.position.x + 0.36, 0.02, card.position.z);
-        this.chunkCards.add(ribbon);
+        ribbon.position.set(0.36, 0.02, 0);
+        unit.add(ribbon);
       }
+      this.tagChunkUnit(unit);
+      this.chunkCards.add(unit);
     }
+    this.layoutChunkOverlap();
+  }
+
+  /**
+   * Amber zones over the shared lines between adjacent just-right cards —
+   * the overlap that keeps context intact across chunk boundaries.
+   */
+  private layoutChunkOverlap(): void {
+    disposeTree(this.chunkOverlap);
+    this.chunkOverlap.clear();
+    this.overlapMaterials = [];
+    if (this.chunkMode !== 'just-right') return;
+    const n = this.scenario.chunks.length;
+    const spacing = 0.72;
+    const cardWidth = 0.95;
+    const overlapWidth = cardWidth - spacing;
+    for (let i = 0; i < n - 1; i++) {
+      // Overlap zone between adjacent card centres: mid-point of the shared strip.
+      const zoneX = (i - (n - 1) / 2) * spacing + spacing / 2;
+      const material = new THREE.MeshBasicMaterial({
+        color: 0xf59e0b,
+        transparent: true,
+        opacity: 0.5,
+      });
+      const zone = new THREE.Mesh(new THREE.BoxGeometry(overlapWidth, 0.02, 1.02), material);
+      this.overlapMaterials.push(material);
+      zone.position.set(zoneX, 0.16, 0.04);
+      this.chunkOverlap.add(zone);
+    }
+    const tag = cardText('overlap keeps context', 2.4, 0.5, {
+      bg: '#fffbeb',
+      fg: '#b45309',
+      font: '700 30px system-ui',
+    });
+    tag.position.set(0, 1.0, 0.15);
+    this.chunkOverlap.add(tag);
   }
 
   private layoutChunkBadges(): void {
@@ -563,6 +653,357 @@ export class JourneyWorld {
       badge.position.set((i - (n - 1) / 2) * 0.72, 0.55, (i % 2) * 0.1);
       this.chunkBadges.add(badge);
     }
+  }
+
+  // ------------------------------------------------------------------
+  // Vector space (embedding stop)
+  // ------------------------------------------------------------------
+
+  /**
+   * Rebuild the meaning-space points, cluster links, and labels for the
+   * current scenario and chunking mode. Points start shrunk; the embedding
+   * flight (or an instant reveal) grows them.
+   */
+  private layoutVectorSpace(): void {
+    disposeTree(this.vectorPoints);
+    this.vectorPoints.clear();
+    if (this.vectorLinksLine) {
+      this.vectorLinksLine.geometry.dispose();
+      (this.vectorLinksLine.material as THREE.Material).dispose();
+      this.vectorLinks.remove(this.vectorLinksLine);
+      this.vectorLinksLine = null;
+    }
+    disposeTree(this.vectorLinks);
+    this.vectorLinks.clear();
+    this.embedLinkMaterial = null;
+    disposeTree(this.vectorLabels);
+    this.vectorLabels.clear();
+    this.vectorLinksDimmed = false;
+
+    this.embedItems = buildEmbedItems(this.scenario, this.chunkMode);
+    const clusterMembers = new Map<
+      string,
+      { point: THREE.Vector3; color: THREE.Color; link: boolean }[]
+    >();
+    const segments: number[] = [];
+    const colors: number[] = [];
+
+    this.embedItems.forEach((item, index) => {
+      const color = new THREE.Color(item.color);
+      // Item coords are normalized; map them into the raised frame interior
+      // so the token's stage in front of the space stays clear.
+      const pos = new THREE.Vector3(
+        clampNum(item.x, -2.2, 2.2),
+        clampNum(item.y + 1.15, 1.8, 4.15),
+        clampNum(item.z - 1.2, -2.5, -0.35)
+      );
+      const point = sphere(item.radius, item.color, 0.45);
+      point.position.copy(pos);
+      point.scale.setScalar(0.001);
+      point.userData.embedIndex = index;
+      // Generous invisible hit sphere so small points stay tappable.
+      const hit = new THREE.Mesh(
+        new THREE.SphereGeometry(Math.max(0.26, item.radius * 2.6), 8, 8),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+      );
+      hit.userData.embedIndex = index;
+      point.add(hit);
+      this.vectorPoints.add(point);
+
+      const members = clusterMembers.get(item.cluster) ?? [];
+      for (const other of members) {
+        if (!item.link || !other.link) continue;
+        segments.push(
+          other.point.x, other.point.y, other.point.z,
+          pos.x, pos.y, pos.z
+        );
+        colors.push(
+          other.color.r, other.color.g, other.color.b,
+          color.r, color.g, color.b
+        );
+      }
+      members.push({ point: pos, color, link: item.link });
+      clusterMembers.set(item.cluster, members);
+    });
+
+    if (segments.length > 0) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(segments, 3));
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      this.embedLinkMaterial = new THREE.LineBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.65,
+      });
+      this.vectorLinksLine = new THREE.LineSegments(geometry, this.embedLinkMaterial);
+      this.vectorLinks.add(this.vectorLinksLine);
+    }
+
+    // One plain-English label per shared meaning cluster (≥2 points), above
+    // its centroid — singleton points explain themselves via the pick chips.
+    for (const [cluster, members] of clusterMembers) {
+      if (members.length < 2) continue;
+      const centroid = members
+        .reduce((acc, member) => acc.add(member.point), new THREE.Vector3())
+        .divideScalar(members.length);
+      const label = cardText(cluster, Math.min(3.4, 1.0 + cluster.length * 0.11), 0.55, {
+        bg: '#fffdf7',
+        fg: '#44403c',
+        font: '700 30px system-ui',
+      });
+      label.userData.cluster = cluster;
+      label.position.set(centroid.x, Math.min(4.1, centroid.y + 0.55), centroid.z);
+      this.vectorLabels.add(label);
+    }
+
+    this.setEmbedContentVisible(false);
+    this.settleStoredVectors();
+  }
+
+  private setEmbedContentVisible(visible: boolean): void {
+    this.vectorPoints.visible = visible;
+    this.vectorLinks.visible = visible;
+    this.vectorLabels.visible = visible;
+  }
+
+  /** Snap every vector point to full size (used for stored/instant states). */
+  private settleStoredVectors(): void {
+    for (const point of this.vectorPoints.children) {
+      point.scale.setScalar(1);
+    }
+  }
+
+  /**
+   * The flight needs one card per vector point. Every chunk mode produces a
+   * matching count (just-right: chunks, tiny: 2× fragments, huge: slabs).
+   */
+  private canFlyEmbed(): boolean {
+    return (
+      this.embedItems.length > 0 &&
+      this.chunkCards.children.length === this.embedItems.length &&
+      this.vectorPoints.children.length === this.embedItems.length
+    );
+  }
+
+  /** End state of the embedding stop, reached instantly (reduced motion / jumps). */
+  private revealEmbedEndState(): void {
+    if (this.canFlyEmbed()) {
+      this.chunkCards.visible = false;
+      this.chunkBadges.visible = false;
+      this.chunkOverlap.visible = false;
+      this.setEmbedContentVisible(true);
+      this.settleStoredVectors();
+    } else {
+      this.chunkBadges.visible = true;
+      if (this.chunkMode === 'just-right') this.layoutChunkBadges();
+      this.setEmbedContentVisible(false);
+    }
+  }
+
+  /** A labelled mini card that carries a chunk into the vector space. */
+  private makeEmbedProxy(item: EmbedItem): THREE.Group {
+    const proxy = new THREE.Group();
+    const card = roundedBox(0.62, 0.05, 0.78, 0xfef3c7, 0.02);
+    proxy.add(card);
+    const short =
+      item.label.length > 16 ? `${item.label.slice(0, 15)}…` : item.label;
+    const label = cardText(short, 1.3, 0.34, { font: '700 26px system-ui' });
+    label.position.set(0, 0.5, 0);
+    proxy.add(label);
+    return proxy;
+  }
+
+  /**
+   * Chunk cards arc into the vector space and land on their illustrative
+   * coordinates; each point grows as its card arrives, then cluster links
+   * and labels appear. Falls back to badges when cards don't map 1:1.
+   */
+  private playEmbeddingFlight(done: () => void): void {
+    if (!this.canFlyEmbed()) {
+      this.chunkBadges.visible = true;
+      if (this.chunkMode === 'just-right') this.layoutChunkBadges();
+      this.setEmbedContentVisible(false);
+      done();
+      return;
+    }
+
+    this.setEmbedContentVisible(false);
+    this.chunkBadges.visible = false;
+    const units = [...this.chunkCards.children];
+    const points = [...this.vectorPoints.children];
+    let pending = units.length;
+
+    const allDone = () => {
+      pending -= 1;
+      if (pending > 0) return;
+      this.chunkCards.visible = false;
+      this.chunkOverlap.visible = false;
+      this.setEmbedContentVisible(true);
+      done();
+    };
+
+    units.forEach((unit, i) => {
+      const item = this.embedItems[i];
+      const point = points[i];
+      if (!item || !point) {
+        allDone();
+        return;
+      }
+      const start = new THREE.Vector3();
+      unit.getWorldPosition(start);
+      const target = new THREE.Vector3();
+      point.getWorldPosition(target);
+      const mid = start.clone().lerp(target, 0.5);
+      mid.y += 1.1;
+
+      const proxy = this.makeEmbedProxy(item);
+      this.embedFlight.add(proxy);
+      this.tweenAlongDelayed(proxy, [start, mid, target], 130 * i, () => {
+        // The card "becomes" its vector: grow the point, retire the proxy.
+        this.tweens.push({
+          obj: point,
+          from: point.position.clone(),
+          to: point.position.clone(),
+          t: 0,
+          dur: 300,
+          delay: 0,
+          fromScale: 0.001,
+          toScale: 1,
+          onDone: () => undefined,
+        });
+        this.embedFlight.remove(proxy);
+        disposeTree(proxy);
+        allDone();
+      });
+    });
+  }
+
+  private clearEmbedFlight(): void {
+    for (const child of [...this.embedFlight.children]) {
+      this.embedFlight.remove(child);
+      disposeTree(child);
+    }
+  }
+
+  /**
+   * During the question chapter, fade vectors (and their cluster labels)
+   * that cannot answer the running question so the relevant ones stand out.
+   */
+  private applyVectorFocus(dimUnrelated: boolean): void {
+    const activeClusters = new Set<string>();
+    this.embedItems.forEach((item, index) => {
+      const point = this.vectorPoints.children[index] as THREE.Mesh | undefined;
+      const material = point?.material as THREE.MeshStandardMaterial | undefined;
+      if (!material) return;
+      material.transparent = true;
+      const active = !dimUnrelated || item.relevant;
+      material.opacity = active ? 1 : 0.15;
+      if (active) activeClusters.add(item.cluster);
+    });
+    for (const label of this.vectorLabels.children) {
+      const sprite = label as THREE.Sprite;
+      const cluster = sprite.userData.cluster as string | undefined;
+      sprite.material.opacity =
+        !dimUnrelated || (cluster !== undefined && activeClusters.has(cluster)) ? 1 : 0.15;
+    }
+    // Stored record cards answer the same relevance question.
+    for (const entry of this.cabinetRecordEntries) {
+      const material = entry.card.material as THREE.MeshStandardMaterial;
+      material.transparent = true;
+      material.opacity = !dimUnrelated || entry.relevant ? 1 : 0.15;
+    }
+    this.vectorLinksDimmed = dimUnrelated;
+  }
+
+  /** Highlight the inspected vector point (null clears the highlight). */
+  setVectorSelection(index: number | null): void {
+    this.vectorPoints.children.forEach((point, i) => {
+      const material = (point as THREE.Mesh).material as THREE.MeshStandardMaterial;
+      material.emissive.setHex(i === index ? 0x92400e : 0x000000);
+    });
+  }
+
+  /** Data for the pick chips/detail card of vector point `index`. */
+  getVectorPick(index: number): VectorPickInfo | null {
+    const item = this.embedItems[index];
+    if (!item) return null;
+    return {
+      index,
+      label: item.label,
+      blurb: item.blurb,
+      cluster: item.cluster,
+      numbers: [...item.numbers],
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // Cabinet records (database stop)
+  // ------------------------------------------------------------------
+
+  /**
+   * One clear record card per stored chunk: vector bars + section label +
+   * source, laid out in a two-column grid on the cabinet front. Rebuilt for
+   * the current scenario and chunk mode — tiny mode stores more, smaller
+   * records; huge mode stores fewer, blended ones.
+   */
+  private layoutCabinetRecords(): void {
+    disposeTree(this.cabinetRecords);
+    this.cabinetRecords.clear();
+    this.cabinetRecordEntries = [];
+
+    const items = this.embedItems;
+    if (items.length === 0) return;
+    const cols = 2;
+    const rows = Math.ceil(items.length / cols);
+    const cardW = 2.0;
+    const cardH = 0.46;
+    const slotW = cardW + 0.24;
+    const slotH = cardH + 0.22;
+    const originX = -((cols - 1) * slotW) / 2;
+    const originY = 0.85 + ((rows - 1) * slotH) / 2;
+
+    items.forEach((item, index) => {
+      const col = index % cols;
+      const row = Math.floor(index / cols);
+      const group = new THREE.Group();
+      group.position.set(
+        originX + col * slotW,
+        originY - row * slotH,
+        0
+      );
+
+      const card = roundedBox(cardW, cardH, 0.08, index % 2 === 0 ? 0xfef3c7 : 0xfffdf7, 0.03);
+      card.userData.relevant = item.relevant;
+      group.add(card);
+
+      // Vector glyph: three bars whose heights come from the illustrative
+      // vector values — same numbers the pick detail shows.
+      for (let bar = 0; bar < 3; bar++) {
+        const value = Math.abs(item.numbers[bar] ?? 0);
+        const height = 0.07 + value * 0.24;
+        const glyph = box(0.07, height, 0.05, item.color);
+        glyph.position.set(-0.82 + bar * 0.13, -cardH / 2 + 0.05 + height / 2, 0.07);
+        group.add(glyph);
+      }
+
+      const label = cardText(item.label, 1.5, 0.36, {
+        font: '700 26px system-ui',
+        fg: item.relevant ? '#0f766e' : '#292524',
+      });
+      label.position.set(0.38, 0.1, 0.07);
+      group.add(label);
+
+      const source = cardText(item.source, 1.5, 0.3, {
+        fg: '#78716c',
+        font: '500 22px system-ui',
+        bare: true,
+      });
+      source.position.set(0.38, -0.14, 0.07);
+      group.add(source);
+
+      this.cabinetRecords.add(group);
+      this.cabinetRecordEntries.push({ card, relevant: item.relevant });
+    });
   }
 
   // ------------------------------------------------------------------
@@ -705,19 +1146,23 @@ export class JourneyWorld {
    * Apply everything about a step that is not token travel: which cards are
    * visible, where stored chunks sit, answer-sheet state, route glow.
    */
-  setStepVisual(stepId: string): void {
+  setStepVisual(stepId: string, reducedMotion = false): void {
+    this.cancelAnimations();
     const step = getStepById(stepId);
     if (!step) return;
+    const previousStepId = this.currentStepId;
     this.currentStepId = stepId;
     const chapter: ChapterId = step.chapterId;
+    // Records and vectors count as "stored" from the database stop onward.
+    const embedStored = chapter === 'question' || stepId === 'doc-store';
 
-    // Cabinet storage view toggle.
+    // Cabinet storage view toggle: record cards vs HNSW shortcut layers.
     const cabinet = this.stations.get('cabinet')?.group;
     if (cabinet) {
       const view = this.selectionFor('doc-store', 0);
       const contents = cabinet.userData.contentsGroup as THREE.Group | undefined;
       const shortcuts = cabinet.userData.shortcutsGroup as THREE.Group | undefined;
-      if (contents) contents.visible = view !== 'shortcuts';
+      if (contents) contents.visible = embedStored && view !== 'shortcuts';
       if (shortcuts) shortcuts.visible = view === 'shortcuts';
     }
 
@@ -743,11 +1188,41 @@ export class JourneyWorld {
       this.ensureDocumentStored();
     }
     this.docCard.visible = stepId === 'doc-intake';
-    this.chunkCards.visible =
-      chapter === 'question' || ['doc-chunks', 'doc-embed', 'doc-store'].includes(stepId);
-    this.chunkBadges.visible =
-      chapter === 'question' || ['doc-embed', 'doc-store'].includes(stepId);
-    if (this.chunkBadges.visible && this.chunkMode === 'just-right') this.layoutChunkBadges();
+    // Once chunks are stored, the cabinet's record cards represent them —
+    // the physical cards only exist during cutting and embedding.
+    this.chunkCards.visible = ['doc-chunks', 'doc-embed'].includes(stepId);
+    this.chunkBadges.visible = false;
+    this.chunkOverlap.visible = this.chunkCards.visible && this.chunkMode === 'just-right';
+
+    // Vector-space contents persist once chunks are embedded: hidden at
+    // doc-embed until the flight lands, visible for doc-store onward.
+    this.setEmbedContentVisible(embedStored);
+    if (embedStored) this.settleStoredVectors();
+    // In the question chapter, unrelated vectors fade so the answerable
+    // chunk's point stands out (all fade when nothing can answer).
+    this.applyVectorFocus(embedStored && chapter === 'question');
+
+    // A scenario swap while parked on the stop replays the embedding flight.
+    if (stepId === 'doc-embed' && this.embedDirty) {
+      this.embedDirty = false;
+      if (reducedMotion) {
+        this.revealEmbedEndState();
+      } else {
+        this.playEmbeddingFlight(() => this.onSettled?.());
+      }
+    }
+
+    // Changing the chunk size while already on the stop replays the cut.
+    if (stepId === 'doc-chunks' && this.chunkModeChanged) {
+      this.chunkModeChanged = false;
+      if (previousStepId === 'doc-chunks' && this.chunkCards.visible) {
+        if (reducedMotion) {
+          this.finishChunkOverlap();
+        } else {
+          this.playChunkingSequence(() => undefined);
+        }
+      }
+    }
 
     // Question journey props.
     this.questionToken.visible = chapter === 'question';
@@ -776,9 +1251,48 @@ export class JourneyWorld {
     this.documentToken.userData.baseY = DRAWER_POS.y;
     this.documentToken.rotation.set(0, 0, 0);
     this.docCard.visible = false;
-    this.chunkCards.visible = true;
-    this.chunkBadges.visible = true;
-    if (this.chunkMode === 'just-right') this.layoutChunkBadges();
+    // The cabinet's record cards represent the stored chunks from here on;
+    // the physical cards shrink away during the filing animation.
+    this.chunkCards.visible = false;
+    this.chunkBadges.visible = false;
+    this.chunkOverlap.visible = false;
+  }
+
+  /**
+   * Chunk cards shrink into the cabinet as the record grid is already
+   * showing — the "stored" end state without a pile of cards on the drawers.
+   */
+  private fileStoredChunks(done: () => void): void {
+    const units = this.chunkCards.children.filter(
+      (unit): unit is THREE.Group =>
+        unit instanceof THREE.Group && unit.userData.homePos instanceof THREE.Vector3
+    );
+    if (units.length === 0) {
+      this.ensureDocumentStored();
+      done();
+      return;
+    }
+    let pending = units.length;
+    const allDone = () => {
+      pending -= 1;
+      if (pending <= 0) {
+        this.ensureDocumentStored();
+        done();
+      }
+    };
+    units.forEach((unit, i) => {
+      this.tweens.push({
+        obj: unit,
+        from: unit.position.clone(),
+        to: new THREE.Vector3(0, 0.15, 0),
+        t: 0,
+        dur: 480,
+        delay: 90 * i,
+        fromScale: 1,
+        toScale: 0.001,
+        onDone: allDone,
+      });
+    });
   }
 
   /** Tray slot for retrieved card i of n (aligned retrieval only). */
@@ -849,7 +1363,7 @@ export class JourneyWorld {
    */
   playStep(step: JourneyStep, reducedMotion: boolean): void {
     const plan = planStep(step);
-    this.setStepVisual(step.id);
+    this.setStepVisual(step.id, reducedMotion);
     this.showLegGlow(plan);
 
     const finish = () => {
@@ -1031,6 +1545,93 @@ export class JourneyWorld {
     remaining();
   }
 
+  /**
+   * The chunking-stop money shot: the blade chops the page, chunk cards
+   * fan out of a pile, and the shared-line overlap glows amber.
+   */
+  private playChunkingSequence(done: () => void): void {
+    this.chunkOverlap.visible = false;
+    this.chopBlade(() => this.fanOutChunkCards(done));
+  }
+
+  /** Blade drops onto the page and lifts again (~0.55 s). */
+  private chopBlade(done: () => void): void {
+    const blade = this.bladeMesh;
+    if (!blade) {
+      done();
+      return;
+    }
+    const home = blade.position.clone();
+    const cut = home.clone();
+    cut.y -= 0.22;
+    this.tweens.push({
+      obj: blade,
+      from: home,
+      to: cut,
+      t: 0,
+      dur: 140,
+      delay: 0,
+      onDone: () => {
+        this.tweens.push({
+          obj: blade,
+          from: cut,
+          to: home,
+          t: 0,
+          dur: 420,
+          delay: 0,
+          onDone: done,
+        });
+      },
+    });
+  }
+
+  /** Cards collapse into a pile, then fan out to their slots — per-mode pacing. */
+  private fanOutChunkCards(done: () => void): void {
+    const units = this.chunkCards.children.filter(
+      (unit): unit is THREE.Group => unit instanceof THREE.Group && unit.userData.homePos instanceof THREE.Vector3
+    );
+    if (units.length === 0) {
+      this.finishChunkOverlap();
+      done();
+      return;
+    }
+    const stagger = this.chunkMode === 'tiny' ? 45 : this.chunkMode === 'huge' ? 130 : 85;
+    const durBase = this.chunkMode === 'tiny' ? 420 : this.chunkMode === 'huge' ? 780 : 620;
+    const pile = new THREE.Vector3(0, 0.55, 0);
+    let pending = units.length;
+    const finishOne = () => {
+      pending -= 1;
+      if (pending <= 0) {
+        this.finishChunkOverlap();
+        done();
+      }
+    };
+    units.forEach((unit, i) => {
+      const homePos = unit.userData.homePos as THREE.Vector3;
+      const homeRotY = unit.userData.homeRotY as number;
+      const start = pile.clone();
+      start.x += (((i * 37) % 7) - 3) * 0.03;
+      start.z += (((i * 53) % 5) - 2) * 0.03;
+      unit.position.copy(start);
+      unit.rotation.y = homeRotY;
+      const dist = start.distanceTo(homePos);
+      const dur = Math.max(300, durBase + dist * 120);
+      this.tweens.push({
+        obj: unit,
+        from: start,
+        to: homePos.clone(),
+        t: 0,
+        dur,
+        delay: i * stagger,
+        onDone: finishOne,
+      });
+    });
+  }
+
+  private finishChunkOverlap(): void {
+    if (this.chunkMode === 'just-right') this.chunkOverlap.visible = true;
+  }
+
   /** What the actor becomes when it reaches its destination. */
   private applyArrival(
     plan: StepPlan,
@@ -1044,16 +1645,28 @@ export class JourneyWorld {
         this.chunkCards.visible = true;
         this.chunkBadges.visible = false;
         this.layoutChunkCards();
-        finishNow();
+        if (instant) {
+          this.finishChunkOverlap();
+          finishNow();
+        } else {
+          this.playChunkingSequence(finishNow);
+        }
         break;
       case 'badge':
-        this.chunkBadges.visible = true;
-        this.layoutChunkBadges();
-        finishNow();
+        if (instant) {
+          this.revealEmbedEndState();
+          finishNow();
+        } else {
+          this.playEmbeddingFlight(finishNow);
+        }
         break;
       case 'store':
-        this.ensureDocumentStored();
-        finishNow();
+        if (instant) {
+          this.ensureDocumentStored();
+          finishNow();
+        } else {
+          this.fileStoredChunks(finishNow);
+        }
         break;
       case 'pull':
         this.retrievedGroup.visible = true;
@@ -1094,7 +1707,8 @@ export class JourneyWorld {
           break;
         }
         this.moveCardsToPrompt(false, () => {
-          window.setTimeout(() => {
+          this.promptTimer = window.setTimeout(() => {
+            this.promptTimer = null;
             this.answerGroup.visible = true;
             this.layoutAnswer();
           }, 400);
@@ -1256,7 +1870,13 @@ export class JourneyWorld {
 
   setOverview(on: boolean): void {
     this.overviewMode = on;
+    if (on) this.cancelAnimations();
     this.routesGroup.visible = on;
+    // Overview shows only station names + routes: hide tokens, cards,
+    // points, labels and record grids so nothing overlaps.
+    for (const detail of this.overviewDetails) {
+      detail.visible = !on;
+    }
     if (on) {
       for (const station of this.stations.values()) {
         station.ring.visible = false;
@@ -1297,17 +1917,24 @@ export class JourneyWorld {
 
   update(dt: number): void {
     this.clock += dt;
+    // dt arrives in seconds; tween dur/delay are stored in milliseconds.
+    const dtMs = dt * 1000;
     // Advance tweens.
     for (let i = this.tweens.length - 1; i >= 0; i--) {
       const tween = this.tweens[i];
       if (tween.delay > 0) {
-        tween.delay -= dt * 1000;
+        tween.delay -= dtMs;
         continue;
       }
-      tween.t += dt;
+      tween.t += dtMs;
       const k = Math.min(1, tween.t / tween.dur);
       const eased = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       tween.obj.position.lerpVectors(tween.from, tween.to, eased);
+      if (tween.toScale !== undefined) {
+        tween.obj.scale.setScalar(
+          THREE.MathUtils.lerp(tween.fromScale ?? 1, tween.toScale, eased)
+        );
+      }
       if (k >= 1) {
         this.tweens.splice(i, 1);
         tween.onDone?.();
@@ -1324,6 +1951,17 @@ export class JourneyWorld {
     if (this.legGlow) {
       const material = this.legGlow.material as THREE.MeshBasicMaterial;
       material.opacity = 0.45 + Math.sin(this.clock * 4) * 0.2;
+    }
+    if (this.chunkOverlap.visible) {
+      const pulse = 0.38 + Math.sin(this.clock * 3) * 0.16;
+      for (const material of this.overlapMaterials) {
+        material.opacity = pulse;
+      }
+    }
+    if (this.embedLinkMaterial && this.vectorLinks.visible) {
+      this.embedLinkMaterial.opacity = this.vectorLinksDimmed
+        ? 0.1
+        : 0.45 + Math.sin(this.clock * 3) * 0.2;
     }
     // Capture the resting height once motion ends, then hover gently.
     const actor = this.currentActor();
@@ -1346,15 +1984,14 @@ export class JourneyWorld {
     return this.actorObject(step);
   }
 
-  /** World position the DOM callout should pin to. */
-  calloutAnchor(): Vec3 | null {
-    const actor = this.currentActor();
-    if (!actor || !actor.visible) {
-      const step = this.currentStepId ? getStepById(this.currentStepId) : undefined;
-      if (step) return STATION_POS[step.stationId];
-      return null;
+  /** Drop in-flight tweens, proxies, and pending timers so a new step starts clean. */
+  private cancelAnimations(): void {
+    this.tweens = [];
+    this.clearEmbedFlight();
+    if (this.promptTimer !== null) {
+      window.clearTimeout(this.promptTimer);
+      this.promptTimer = null;
     }
-    const pos = actor.position;
-    return v3(pos.x, pos.y + 1.5, pos.z);
   }
+
 }

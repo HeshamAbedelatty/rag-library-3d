@@ -9,7 +9,6 @@ import { STATION_CARDS } from '../data/libraryMeta';
 import { OVERVIEW_CAMERA, chapterTint } from './layout';
 import type { Vec3 } from './layout';
 import type {
-  CalloutAnchor,
   JourneySceneCallbacks,
   JourneySceneState,
   WalkthroughScene,
@@ -42,7 +41,6 @@ export class LibrarySceneController implements WalkthroughScene {
   private cameraTween: CameraTween | null = null;
   private pointerStart: { x: number; y: number } | null = null;
   private hoveredStationId: string | null = null;
-  private lastAnchorKey = '';
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
   private available = false;
@@ -115,7 +113,42 @@ export class LibrarySceneController implements WalkthroughScene {
     return null;
   }
 
+  /**
+   * Nearest-hit raycast for vector-space points. Returns the embed index of
+   * the closest vector point, or null when station geometry is nearer.
+   */
+  private raycastVectorIndex(event: PointerEvent): number | null {
+    if (!this.camera || !this.world) return null;
+    this.setPointerFromEvent(event);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hits = this.raycaster.intersectObject(this.world.stationsGroup, true);
+    for (const hit of hits) {
+      let blocked = false;
+      let current: THREE.Object3D | null = hit.object;
+      while (current) {
+        if (!current.visible) {
+          blocked = true;
+          break;
+        }
+        current = current.parent;
+      }
+      if (blocked) continue;
+      // Floating labels never select or occlude — only solid geometry counts.
+      if (hit.object instanceof THREE.Sprite) continue;
+      const index = hit.object.userData.embedIndex;
+      if (typeof index === 'number') return index;
+      // Anything else belonging to a station occludes the points behind it.
+      if (this.findStationId(hit.object)) return null;
+    }
+    return null;
+  }
+
   private handleHover(event: PointerEvent): void {
+    if (this.raycastVectorIndex(event) !== null) {
+      this.canvas.style.cursor = 'pointer';
+      this.applyHoverHighlight(null);
+      return;
+    }
     const stationId = this.raycastStations(event);
     this.canvas.style.cursor = stationId ? 'pointer' : '';
     this.applyHoverHighlight(stationId);
@@ -151,6 +184,12 @@ export class LibrarySceneController implements WalkthroughScene {
     ) {
       return;
     }
+    const vectorIndex = this.raycastVectorIndex(event);
+    if (vectorIndex !== null) {
+      const pick = this.world.getVectorPick(vectorIndex);
+      if (pick) this.callbacks.onVectorSelect?.(pick);
+      return;
+    }
     const stationId = this.raycastStations(event);
     if (!stationId) return;
     const stepId = STATION_CARDS[stationId as keyof typeof STATION_CARDS]?.stepId;
@@ -181,7 +220,6 @@ export class LibrarySceneController implements WalkthroughScene {
       this.activeStationId = null;
       this.activeChapterId = null;
       this.moveCamera(OVERVIEW_CAMERA.position, OVERVIEW_CAMERA.lookAt);
-      this.emitAnchor(null);
       return;
     }
 
@@ -196,7 +234,7 @@ export class LibrarySceneController implements WalkthroughScene {
       this.hasPlayedStep = true;
       this.world.playStep(step, this.prefersReducedMotion());
     } else {
-      this.world.setStepVisual(step.id);
+      this.world.setStepVisual(step.id, this.prefersReducedMotion());
     }
 
     const plan = planStep(step);
@@ -223,6 +261,10 @@ export class LibrarySceneController implements WalkthroughScene {
     if (!step) return;
     const plan = planStep(step);
     this.moveCamera(plan.focus.position, plan.focus.lookAt);
+  }
+
+  selectVector(index: number | null): void {
+    this.world?.setVectorSelection(index);
   }
 
   // ------------------------------------------------------------------
@@ -315,9 +357,6 @@ export class LibrarySceneController implements WalkthroughScene {
       this.controls.addEventListener('start', () => {
         this.cameraTween = null;
       });
-      this.controls.addEventListener('change', () => {
-        this.emitAnchor(this.pendingAnchor());
-      });
 
       const room = new LibraryRoom();
       this.scene.add(room.group);
@@ -371,6 +410,7 @@ export class LibrarySceneController implements WalkthroughScene {
   }
 
   private needsRender = true;
+  private lastFrameTime = 0;
 
   private resize(): void {
     if (!this.renderer || !this.camera) return;
@@ -387,41 +427,18 @@ export class LibrarySceneController implements WalkthroughScene {
   }
 
   // ------------------------------------------------------------------
-  // Callout anchor projection
-  // ------------------------------------------------------------------
-
-  private pendingAnchor(): Vec3 | null {
-    return this.world?.calloutAnchor() ?? null;
-  }
-
-  private emitAnchor(anchor: Vec3 | null): void {
-    if (!this.callbacks.onCalloutAnchor) return;
-    let next: CalloutAnchor;
-    if (!anchor || !this.camera) {
-      next = { x: 0, y: 0, visible: false };
-    } else {
-      const projected = new THREE.Vector3(anchor.x, anchor.y, anchor.z).project(this.camera);
-      const rect = this.container.getBoundingClientRect();
-      next = {
-        x: (projected.x * 0.5 + 0.5) * rect.width,
-        y: (-projected.y * 0.5 + 0.5) * rect.height,
-        visible: projected.z < 1,
-      };
-    }
-    const key = `${Math.round(next.x)},${Math.round(next.y)},${next.visible}`;
-    if (key === this.lastAnchorKey) return;
-    this.lastAnchorKey = key;
-    this.callbacks.onCalloutAnchor(next);
-  }
-
-  // ------------------------------------------------------------------
   // Frame loop
   // ------------------------------------------------------------------
 
   private animate = (): void => {
     if (!this.renderer || !this.scene || !this.camera) return;
     this.frameId = requestAnimationFrame(this.animate);
-    const dt = Math.min(0.05, 1 / 60);
+    const now = performance.now();
+    const dt =
+      this.lastFrameTime === 0
+        ? 1 / 60
+        : Math.min(0.05, (now - this.lastFrameTime) / 1000);
+    this.lastFrameTime = now;
 
     if (this.cameraTween && this.controls) {
       const tween = this.cameraTween;
@@ -442,7 +459,6 @@ export class LibrarySceneController implements WalkthroughScene {
       this.renderer.render(this.scene, this.camera);
       this.needsRender = false;
     }
-    this.emitAnchor(this.pendingAnchor());
   };
 
   private stop(): void {

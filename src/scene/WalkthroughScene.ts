@@ -1,4 +1,5 @@
 import type { ChapterId } from '../data/journey';
+import type { VectorPickInfo } from './embedSpace';
 
 /** Everything the scene needs to render the current journey state. */
 export interface JourneySceneState {
@@ -10,22 +11,15 @@ export interface JourneySceneState {
   overview: boolean;
 }
 
-export interface CalloutAnchor {
-  /** Pixel position inside the scene viewport. */
-  x: number;
-  y: number;
-  visible: boolean;
-}
-
 export interface JourneySceneCallbacks {
   onError: (message: string) => void;
   onRecovered: () => void;
   /** A station mesh was clicked — jump to its step. */
   onStationClick?: (stepId: string) => void;
+  /** A vector-space point was tapped — show its chunk text and numbers. */
+  onVectorSelect?: (pick: VectorPickInfo) => void;
   /** The current leg's token animation finished travelling. */
   onLegSettled?: () => void;
-  /** The DOM callout anchor moved (throttled by the scene). */
-  onCalloutAnchor?: (anchor: CalloutAnchor) => void;
 }
 
 export interface WalkthroughScene {
@@ -35,4 +29,6 @@ export interface WalkthroughScene {
   replayLeg(): void;
   /** Re-centre the camera on the current step (or the overview). */
   resetCamera(): void;
+  /** Highlight a vector-space point picked from the guide (null clears). */
+  selectVector?(index: number | null): void;
 }

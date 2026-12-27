@@ -170,7 +170,7 @@
             <p id="failure-detail" class="failure-detail" tabindex="-1" hidden></p>
           </div>
           <p class="disclaimer">Illustrative demo — not connected to a live AI or database.</p>
-          <p class="kbd-hints">← → steps · 1–4 jump · R reset view · G guide · Esc close</p>
+          <p class="kbd-hints">← → steps · 1–4 jump · R reset view · G learn more · Esc close</p>
           <div class="stage-actions">
             <button id="btn-back" type="button" class="secondary-btn">← Back</button>
             <button id="btn-restart" type="button" class="ghost-btn">Restart</button>
@@ -187,19 +187,23 @@
               <button id="btn-webgl-guide" type="button" class="secondary-btn">Open Guide</button>
             </div>
           </div>
-          <div id="scene-callout" class="scene-callout" hidden>
-            <strong id="callout-label"></strong>
-            <span id="callout-text"></span>
-          </div>
           <div class="scene-toolbar" aria-label="3D scene controls">
             <button
-              id="btn-guide"
+              id="btn-play"
               type="button"
-              aria-expanded="true"
-              aria-controls="walkthrough-panel"
-              title="Open or close the reading guide"
+              aria-pressed="false"
+              title="Play the tour automatically"
+              disabled
             >
-              Guide
+              Play
+            </button>
+            <button
+              id="btn-replay"
+              type="button"
+              title="Replay the current step's animation"
+              disabled
+            >
+              Replay
             </button>
             <button
               id="btn-overview"
@@ -211,31 +215,30 @@
               Overview
             </button>
             <button
-              id="btn-replay"
+              id="btn-guide"
               type="button"
-              title="Replay the current step's animation"
-              disabled
+              aria-expanded="false"
+              aria-controls="walkthrough-panel"
+              title="Open or close the learning guide"
             >
-              Replay
-            </button>
-            <button
-              id="btn-follow"
-              type="button"
-              aria-pressed="false"
-              title="Follow the tour automatically"
-              disabled
-            >
-              Follow
+              Learn more
             </button>
           </div>
-          <div id="scene-caption" class="scene-caption">
-            <span id="caption-wing" class="caption-wing wing-document">Document's journey</span>
-            <span id="caption-stage" class="caption-stage">Part 1 · Step 1 of 4</span>
-            <strong id="caption-title" tabindex="-1"></strong>
-            <span id="caption-question" class="caption-question"></span>
-          </div>
-          <div id="scene-hint" class="scene-hint">
-            Drag to orbit · Scroll or pinch to zoom · Click a station to jump to its step
+          <div class="scene-bottom">
+            <div class="scene-dock">
+              <div id="scene-choices" class="scene-choices" hidden></div>
+              <p id="scene-choice-effect" class="scene-choice-effect" hidden></p>
+              <div id="vector-picks" class="vector-picks" hidden></div>
+              <p id="vector-pick-detail" class="vector-pick-detail" hidden></p>
+              <div id="scene-subtitle" class="scene-subtitle">
+                <span id="subtitle-kicker" class="subtitle-kicker"></span>
+                <strong id="subtitle-title" tabindex="-1"></strong>
+                <span id="subtitle-callout" class="subtitle-callout"></span>
+              </div>
+            </div>
+            <p id="scene-hint" class="scene-hint">
+              Drag to orbit · Scroll or pinch to zoom · Click a station to jump to its step · Tap a vector point to inspect it
+            </p>
           </div>
           <button
             id="scene-prev"

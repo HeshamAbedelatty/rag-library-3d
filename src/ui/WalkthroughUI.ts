@@ -6,12 +6,14 @@ import {
   JOURNEY_CHAPTERS,
   JOURNEY_STEPS,
   getChapter,
+  getStepById,
   getStepPosition,
   globalStepIndex,
 } from '../data/journey';
-import type { ChapterId } from '../data/journey';
+import type { ChapterId, StageToggleGroup } from '../data/journey';
+import { buildEmbedItems } from '../scene/embedSpace';
+import type { EmbedMode, VectorPickInfo } from '../scene/embedSpace';
 import type {
-  CalloutAnchor,
   JourneySceneState,
   WalkthroughScene,
 } from '../scene/WalkthroughScene';
@@ -23,20 +25,19 @@ const FOLLOW_DWELL_MS = 3800;
 const PROGRESS_STORAGE_KEY = 'rag-library-progress-v2';
 const PANEL_STORAGE_KEY = 'rag-library-panel';
 const WELCOME_STORAGE_KEY = 'rag-library-welcome';
-const CALLOUT_MARGIN = 12;
 
 export class WalkthroughUI {
   private followTimer: number | null = null;
   private followToken = 0;
-  private panelOpen = true;
+  private panelOpen = false;
   private lastRenderedStep: string | null = null;
   private lastRenderedChapter: ChapterId | null = null;
   private lastRenderedOverview = false;
-  private lastCalloutStep: string | null = null;
   private completionDismissed = false;
   private sceneReady = false;
   private sceneController: WalkthroughScene | null;
-  private lastAnchor: CalloutAnchor | null = null;
+  private selectedVector: VectorPickInfo | null = null;
+  private lastScenarioIndex = -1;
 
   private readonly workspace = this.mustQuery<HTMLElement>('#workspace');
   private readonly skipLink = this.mustQuery<HTMLAnchorElement>('.skip-link');
@@ -86,16 +87,16 @@ export class WalkthroughUI {
   private readonly nextButton = this.mustQuery<HTMLButtonElement>('#btn-next');
   private readonly overviewButton = this.mustQuery<HTMLButtonElement>('#btn-overview');
   private readonly replayButton = this.mustQuery<HTMLButtonElement>('#btn-replay');
-  private readonly followButton = this.mustQuery<HTMLButtonElement>('#btn-follow');
   private readonly scenePrev = this.mustQuery<HTMLButtonElement>('#scene-prev');
   private readonly sceneNext = this.mustQuery<HTMLButtonElement>('#scene-next');
-  private readonly captionWing = this.mustQuery<HTMLElement>('#caption-wing');
-  private readonly captionStage = this.mustQuery<HTMLElement>('#caption-stage');
-  private readonly captionTitle = this.mustQuery<HTMLElement>('#caption-title');
-  private readonly captionQuestion = this.mustQuery<HTMLElement>('#caption-question');
-  private readonly callout = this.mustQuery<HTMLElement>('#scene-callout');
-  private readonly calloutLabel = this.mustQuery<HTMLElement>('#callout-label');
-  private readonly calloutText = this.mustQuery<HTMLElement>('#callout-text');
+  private readonly playButton = this.mustQuery<HTMLButtonElement>('#btn-play');
+  private readonly sceneChoices = this.mustQuery<HTMLElement>('#scene-choices');
+  private readonly sceneChoiceEffect = this.mustQuery<HTMLElement>('#scene-choice-effect');
+  private readonly vectorPicks = this.mustQuery<HTMLElement>('#vector-picks');
+  private readonly vectorPickDetail = this.mustQuery<HTMLElement>('#vector-pick-detail');
+  private readonly subtitleKicker = this.mustQuery<HTMLElement>('#subtitle-kicker');
+  private readonly subtitleTitle = this.mustQuery<HTMLElement>('#subtitle-title');
+  private readonly subtitleCallout = this.mustQuery<HTMLElement>('#subtitle-callout');
   private readonly welcomeDialog = this.mustQuery<HTMLDialogElement>('#welcome-dialog');
   private readonly welcomeStart = this.mustQuery<HTMLButtonElement>('#btn-welcome-start');
   private readonly welcomeSkip = this.mustQuery<HTMLButtonElement>('#btn-welcome-skip');
@@ -122,9 +123,9 @@ export class WalkthroughUI {
 
     try {
       const stored = localStorage.getItem(PANEL_STORAGE_KEY);
-      this.panelOpen = stored ? stored === 'open' : window.innerWidth >= 960;
+      this.panelOpen = stored === 'open';
     } catch {
-      this.panelOpen = window.innerWidth >= 960;
+      this.panelOpen = false;
     }
     this.applyPanelState();
     this.setSceneControlsDisabled(!this.sceneReady);
@@ -194,9 +195,8 @@ export class WalkthroughUI {
     this.dismissWelcome();
     this.store.overview = false;
     this.store.selectStep('document', this.store.lastStep.document);
-    this.setPanelOpen(true, { persist: true, reveal: true, focusHeading: true });
+    this.setPanelOpen(false, { persist: true });
     this.render();
-    this.panel.scrollTop = 0;
   }
 
   private lookAround(): void {
@@ -206,15 +206,15 @@ export class WalkthroughUI {
     this.store.overview = true;
     this.setPanelOpen(false, { persist: true });
     this.render();
-    this.captionTitle.focus({ preventScroll: true });
+    this.subtitleTitle.focus({ preventScroll: true });
   }
 
   private applyPanelState(): void {
     this.workspace.classList.toggle('panel-open', this.panelOpen);
     this.guideButton.setAttribute('aria-expanded', String(this.panelOpen));
     this.guideButton.title = this.panelOpen
-      ? 'Hide the reading guide'
-      : 'Open the reading guide';
+      ? 'Close the learning guide'
+      : 'Open the learning guide';
     this.closeGuideButton.hidden = !this.panelOpen;
     this.scenePrev.hidden = this.panelOpen;
     this.sceneNext.hidden = this.panelOpen;
@@ -266,7 +266,7 @@ export class WalkthroughUI {
   private setSceneControlsDisabled(disabled: boolean): void {
     this.overviewButton.disabled = disabled;
     this.replayButton.disabled = disabled;
-    this.followButton.disabled = disabled;
+    this.playButton.disabled = disabled;
   }
 
   private buildSceneState(): JourneySceneState {
@@ -321,14 +321,9 @@ export class WalkthroughUI {
     this.goToStep(position.chapterId, position.index, { focusHeading: true });
   }
 
-  /** The token finished its leg — Follow mode waits, then advances. */
+  /** The token finished its leg — Play mode waits, then advances. */
   handleLegSettled(): void {
     if (this.store.follow) this.scheduleFollowAdvance();
-  }
-
-  handleCalloutAnchor(anchor: CalloutAnchor): void {
-    this.lastAnchor = anchor;
-    this.positionCallout();
   }
 
   // ---------------------------------------------------------------------------
@@ -393,7 +388,7 @@ export class WalkthroughUI {
       this.stopFollow();
       this.sceneController?.replayLeg();
     });
-    this.followButton.addEventListener('click', () => {
+    this.playButton.addEventListener('click', () => {
       if (this.store.follow) this.stopFollow();
       else this.startFollow();
     });
@@ -447,10 +442,7 @@ export class WalkthroughUI {
       if (this.store.follow) this.stopFollow();
     });
     this.viewport.addEventListener('pointerdown', (event) => {
-      if (this.store.follow && event.target !== this.followButton) this.stopFollow();
-    });
-    this.viewport.addEventListener('pointerenter', () => {
-      if (this.store.follow) this.stopFollow();
+      if (this.store.follow && event.target !== this.playButton) this.stopFollow();
     });
 
     document.addEventListener('visibilitychange', () => {
@@ -502,7 +494,6 @@ export class WalkthroughUI {
       }
     });
 
-    window.addEventListener('resize', () => this.positionCallout());
   }
 
   private buildScenarioPicker(): void {
@@ -770,6 +761,63 @@ export class WalkthroughUI {
     this.flowOutput.textContent = flow.output;
   }
 
+  /** One toggle group (label + option buttons) shared by panel and scene. */
+  private buildToggleGroup(
+    stepId: string,
+    group: StageToggleGroup,
+    groupIndex: number,
+    focusRoot: HTMLElement
+  ): HTMLElement {
+    const row = document.createElement('div');
+    row.className = 'toggle-group';
+    const label = document.createElement('span');
+    label.className = 'toggle-label';
+    label.textContent = `${group.label}:`;
+    row.append(label);
+
+    const selections = this.store.toggleSelections[stepId] ?? [];
+    const selected = selections[groupIndex] ?? group.defaultIndex;
+
+    group.options.forEach((option, optionIndex) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = option.label;
+      button.dataset.groupIndex = String(groupIndex);
+      button.dataset.optionIndex = String(optionIndex);
+      const active = optionIndex === selected;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+      button.addEventListener('click', () =>
+        this.applyToggle(stepId, groupIndex, optionIndex, focusRoot)
+      );
+      row.append(button);
+    });
+
+    return row;
+  }
+
+  private applyToggle(
+    stepId: string,
+    groupIndex: number,
+    optionIndex: number,
+    focusRoot?: HTMLElement
+  ): void {
+    this.stopFollow();
+    this.clearFailureSelection();
+    this.store.setToggle(stepId, groupIndex, optionIndex);
+    this.renderToggles();
+    this.renderScenario();
+    this.renderFlow();
+    this.renderSceneChoices();
+    this.persistProgress();
+    this.syncSceneState();
+    focusRoot
+      ?.querySelector<HTMLButtonElement>(
+        `button[data-group-index="${groupIndex}"][data-option-index="${optionIndex}"]`
+      )
+      ?.focus({ preventScroll: true });
+  }
+
   private renderToggles(): void {
     const stepId = this.store.currentStepId();
     const step = this.store.currentStep();
@@ -788,48 +836,118 @@ export class WalkthroughUI {
     }
 
     step.toggleGroups.forEach((group, groupIndex) => {
-      const row = document.createElement('div');
-      row.className = 'toggle-group';
-      const label = document.createElement('span');
-      label.className = 'toggle-label';
-      label.textContent = `${group.label}:`;
-      row.append(label);
-
       const selected = selections[groupIndex] ?? group.defaultIndex;
       const selectedOption = group.options[selected];
       if (selectedOption) effects.push(selectedOption.effect);
-
-      group.options.forEach((option, optionIndex) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = option.label;
-        button.dataset.groupIndex = String(groupIndex);
-        button.dataset.optionIndex = String(optionIndex);
-        const active = optionIndex === selected;
-        button.classList.toggle('active', active);
-        button.setAttribute('aria-pressed', String(active));
-        button.addEventListener('click', () => {
-          this.stopFollow();
-          this.clearFailureSelection();
-          this.store.setToggle(stepId, groupIndex, optionIndex);
-          this.renderToggles();
-          this.renderScenario();
-          this.renderFlow();
-          this.persistProgress();
-          this.syncSceneState();
-          this.toggles
-            .querySelector<HTMLButtonElement>(
-              `button[data-group-index="${groupIndex}"][data-option-index="${optionIndex}"]`
-            )
-            ?.focus({ preventScroll: true });
-        });
-        row.append(button);
-      });
-
-      this.toggles.append(row);
+      this.toggles.append(this.buildToggleGroup(stepId, group, groupIndex, this.toggles));
     });
 
     this.toggleEffect.textContent = effects.join(' ');
+  }
+
+  /** The chunking mode currently selected for the document's chunks. */
+  private currentEmbedMode(): EmbedMode {
+    const step = getStepById('doc-chunks');
+    const group = step?.toggleGroups[0];
+    const selections = this.store.toggleSelections['doc-chunks'] ?? [];
+    const optionId = group?.options[selections[0] ?? group.defaultIndex]?.id;
+    return optionId === 'tiny' || optionId === 'huge' ? optionId : 'just-right';
+  }
+
+  private vectorItems() {
+    const scenario = SCENARIOS[this.store.scenario] ?? SCENARIOS[0];
+    return buildEmbedItems(scenario, this.currentEmbedMode());
+  }
+
+  /** A vector point was tapped in the 3D scene — show its chunk and numbers. */
+  handleVectorPick(pick: VectorPickInfo): void {
+    this.selectedVector = { ...pick, numbers: [...pick.numbers] };
+    this.sceneController?.selectVector?.(pick.index);
+    this.renderVectorPicks();
+  }
+
+  private selectVectorIndex(index: number): void {
+    const item = this.vectorItems()[index];
+    if (!item) return;
+    this.selectedVector = {
+      index,
+      label: item.label,
+      blurb: item.blurb,
+      cluster: item.cluster,
+      numbers: [...item.numbers],
+    };
+    this.sceneController?.selectVector?.(index);
+    this.renderVectorPicks();
+  }
+
+  /**
+   * Pick chips mirror the 3D vector points: tappable on screen and fully
+   * keyboard-selectable as ordinary buttons.
+   */
+  private renderVectorPicks(): void {
+    const stepId = this.store.currentStepId();
+    const show =
+      this.sceneReady &&
+      !this.store.overview &&
+      (stepId === 'doc-embed' || stepId === 'doc-store' || this.store.chapter === 'question');
+    this.vectorPicks.hidden = !show;
+    if (!show) {
+      if (this.selectedVector) {
+        this.selectedVector = null;
+        this.sceneController?.selectVector?.(null);
+      }
+      this.vectorPicks.replaceChildren();
+      this.vectorPickDetail.hidden = true;
+      this.vectorPickDetail.textContent = '';
+      return;
+    }
+
+    const items = this.vectorItems();
+    if (this.selectedVector && this.selectedVector.index >= items.length) {
+      this.selectedVector = null;
+      this.sceneController?.selectVector?.(null);
+    }
+    this.vectorPicks.replaceChildren();
+    items.forEach((item, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'vector-pick';
+      button.textContent = item.label;
+      const active = this.selectedVector?.index === index;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+      button.title = `${item.cluster} — show the chunk text and illustrative vector`;
+      button.addEventListener('click', () => this.selectVectorIndex(index));
+      this.vectorPicks.append(button);
+    });
+
+    const picked = this.selectedVector ? items[this.selectedVector.index] : undefined;
+    this.vectorPickDetail.textContent = picked
+      ? `${picked.label} · ${picked.cluster} — ${picked.blurb} Vector ≈ [${picked.numbers.join(', ')}] (illustrative).`
+      : '';
+    this.vectorPickDetail.hidden = !picked;
+  }
+
+  /** The stop's choices live on the 3D scene itself, with a one-line result. */
+  private renderSceneChoices(): void {
+    const step = this.store.currentStep();
+    const show = !this.store.overview && step.toggleGroups.length > 0;
+    this.sceneChoices.hidden = !show;
+    this.sceneChoiceEffect.hidden = !show;
+    this.sceneChoices.replaceChildren();
+    this.sceneChoiceEffect.textContent = '';
+    if (!show) return;
+
+    const effects: string[] = [];
+    const selections = this.store.toggleSelections[step.id] ?? [];
+    step.toggleGroups.forEach((group, groupIndex) => {
+      this.sceneChoices.append(
+        this.buildToggleGroup(step.id, group, groupIndex, this.sceneChoices)
+      );
+      const selectedOption = group.options[selections[groupIndex] ?? group.defaultIndex];
+      if (selectedOption) effects.push(selectedOption.effect);
+    });
+    this.sceneChoiceEffect.textContent = effects.join(' ');
   }
 
   private renderQuiz(): void {
@@ -982,15 +1100,15 @@ export class WalkthroughUI {
 
   private syncFollowButton(): void {
     const on = this.store.follow;
-    this.followButton.textContent = on ? 'Pause' : 'Follow';
-    this.followButton.setAttribute('aria-pressed', String(on));
-    this.followButton.classList.toggle('active', on);
-    this.followButton.title = on
-      ? 'Pause the automatic follow-along'
-      : 'Follow the tour automatically';
-    this.followButton.setAttribute(
+    this.playButton.textContent = on ? 'Pause' : 'Play';
+    this.playButton.setAttribute('aria-pressed', String(on));
+    this.playButton.classList.toggle('active', on);
+    this.playButton.title = on
+      ? 'Pause the automatic tour'
+      : 'Play the tour automatically';
+    this.playButton.setAttribute(
       'aria-label',
-      on ? 'Pause following the tour' : 'Follow the tour automatically'
+      on ? 'Pause the automatic tour' : 'Play the tour automatically'
     );
   }
 
@@ -1021,52 +1139,6 @@ export class WalkthroughUI {
   }
 
   // ---------------------------------------------------------------------------
-  // Callout positioning
-  // ---------------------------------------------------------------------------
-
-  private positionCallout(): void {
-    const stepId = this.store.currentStepId();
-    const step = this.store.currentStep();
-    const show =
-      this.sceneReady &&
-      !this.store.overview &&
-      this.lastAnchor?.visible === true &&
-      !this.isWelcomeOpen();
-
-    if (!show) {
-      this.callout.hidden = true;
-      this.lastCalloutStep = null;
-      return;
-    }
-
-    if (this.lastCalloutStep !== stepId) {
-      this.lastCalloutStep = stepId;
-      this.calloutLabel.textContent = `${this.store.chapter === 'document' ? 'Part 1' : 'Part 2'} · Step ${step.index + 1} — ${step.title}`;
-      this.calloutText.textContent = step.callout;
-    }
-
-    const rect = this.viewport.getBoundingClientRect();
-    const anchor = this.lastAnchor!;
-    const calloutWidth = Math.min(this.callout.offsetWidth || 280, rect.width - CALLOUT_MARGIN * 2);
-    let x = anchor.x - calloutWidth / 2;
-    x = Math.max(CALLOUT_MARGIN, Math.min(x, rect.width - calloutWidth - CALLOUT_MARGIN));
-    const estimatedHeight = this.callout.offsetHeight || 90;
-    // Sit above the token by default; flip below when there is no room.
-    let y = anchor.y - estimatedHeight - 18;
-    let below = false;
-    if (y < CALLOUT_MARGIN) {
-      y = anchor.y + 18;
-      below = true;
-    }
-    y = Math.max(CALLOUT_MARGIN, Math.min(y, rect.height - estimatedHeight - CALLOUT_MARGIN));
-
-    this.callout.style.left = `${x}px`;
-    this.callout.style.top = `${y}px`;
-    this.callout.classList.toggle('below', below);
-    this.callout.hidden = false;
-  }
-
-  // ---------------------------------------------------------------------------
   // Main render
   // ---------------------------------------------------------------------------
 
@@ -1080,6 +1152,15 @@ export class WalkthroughUI {
     this.lastRenderedStep = step.id;
     this.lastRenderedOverview = this.store.overview;
     this.store.visitStep(step.id);
+
+    // A different stop or example invalidates the inspected vector point.
+    if (stepChanged || this.store.scenario !== this.lastScenarioIndex) {
+      if (this.selectedVector) {
+        this.selectedVector = null;
+        this.sceneController?.selectVector?.(null);
+      }
+    }
+    this.lastScenarioIndex = this.store.scenario;
 
     const globalIndex = globalStepIndex(this.store.chapter, stepIndex);
     const wingNames: Record<ChapterId, string> = {
@@ -1103,17 +1184,16 @@ export class WalkthroughUI {
     }
 
     if (this.store.overview) {
-      this.captionWing.textContent = 'Whole Library';
-      this.captionWing.className = 'caption-wing wing-overview';
-      this.captionStage.textContent = 'Overview';
-      this.captionTitle.textContent = 'Two journeys, one library';
-      this.captionQuestion.textContent = 'Teal = the document’s journey · Amber = the question’s journey';
+      this.subtitleKicker.textContent = 'Whole Library';
+      this.subtitleKicker.className = 'subtitle-kicker wing-overview';
+      this.subtitleTitle.textContent = 'Two journeys, one library';
+      this.subtitleCallout.textContent =
+        'Teal = the document’s journey · Amber = the question’s journey';
     } else {
-      this.captionWing.textContent = wingNames[this.store.chapter];
-      this.captionWing.className = `caption-wing wing-${this.store.chapter}`;
-      this.captionStage.textContent = partLabel;
-      this.captionTitle.textContent = step.title;
-      this.captionQuestion.textContent = step.question;
+      this.subtitleKicker.textContent = `${wingNames[this.store.chapter]} · ${partLabel}`;
+      this.subtitleKicker.className = `subtitle-kicker wing-${this.store.chapter}`;
+      this.subtitleTitle.textContent = step.title;
+      this.subtitleCallout.textContent = step.callout;
     }
 
     this.stageTitle.textContent = step.title;
@@ -1168,11 +1248,12 @@ export class WalkthroughUI {
     this.renderTabs();
     this.renderScenario();
     this.renderToggles();
+    this.renderSceneChoices();
+    this.renderVectorPicks();
     this.renderQuiz();
     this.renderFailureSelection();
     this.renderCompletion();
     this.syncFollowButton();
-    this.positionCallout();
 
     if (this.sceneReady) {
       this.syncSceneState();

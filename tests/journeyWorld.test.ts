@@ -1,0 +1,207 @@
+// @vitest-environment happy-dom
+
+import { describe, expect, it } from 'vitest';
+import { JOURNEY_STEPS, getStepById } from '../src/data/journey';
+import { JourneyWorld } from '../src/scene/world/JourneyWorld';
+import type * as THREE from 'three';
+
+const FRAME = 1 / 60;
+/** Generous ceiling — every leg should settle well under this. */
+const MAX_SIM_SECONDS = 10;
+
+/** Play a step and pump the world clock until it settles. Returns sim seconds. */
+function playUntilSettled(world: JourneyWorld, stepId: string): number {
+  const step = getStepById(stepId);
+  if (!step) throw new Error(`Unknown step ${stepId}`);
+  let settled = false;
+  world.onSettled = () => {
+    settled = true;
+  };
+  world.playStep(step, false);
+  let elapsed = 0;
+  while (!settled && elapsed < MAX_SIM_SECONDS) {
+    world.update(FRAME);
+    elapsed += FRAME;
+  }
+  expect(settled, `${stepId} should settle`).toBe(true);
+  return elapsed;
+}
+
+describe('JourneyWorld step animation', () => {
+  it('settles every journey step within a few seconds of simulated time', () => {
+    const world = new JourneyWorld();
+    world.setScenario(0);
+    world.setSelections({});
+    for (const step of JOURNEY_STEPS) {
+      const seconds = playUntilSettled(world, step.id);
+      expect(seconds, `${step.id} took ${seconds.toFixed(2)}s`).toBeLessThan(8);
+    }
+  });
+
+  it('starting a new step cancels the previous step’s in-flight animation', () => {
+    const world = new JourneyWorld();
+    world.setScenario(0);
+    world.setSelections({});
+    const first = getStepById('doc-chunks');
+    const second = getStepById('doc-embed');
+    if (!first || !second) throw new Error('Missing steps');
+
+    let firstSettled = false;
+    let secondSettled = false;
+    world.onSettled = () => {
+      firstSettled = true;
+    };
+    world.playStep(first, false);
+    // Let the first animation get going, then interrupt it.
+    for (let i = 0; i < 30; i++) world.update(FRAME);
+    world.onSettled = () => {
+      secondSettled = true;
+    };
+    world.playStep(second, false);
+
+    let elapsed = 0;
+    while (!secondSettled && elapsed < MAX_SIM_SECONDS) {
+      world.update(FRAME);
+      elapsed += FRAME;
+    }
+    expect(secondSettled).toBe(true);
+    expect(elapsed).toBeLessThan(8);
+    // The interrupted step's settle callback must not fire late.
+    expect(firstSettled).toBe(false);
+  });
+});
+
+// The chunking stop gets a dedicated cut → fan → overlap-highlight sequence.
+interface ChunkInternals {
+  chunkCards: THREE.Group;
+  chunkOverlap: THREE.Group;
+  bladeMesh: THREE.Mesh | null;
+}
+
+function internals(world: JourneyWorld): ChunkInternals {
+  return world as unknown as ChunkInternals;
+}
+
+describe('chunking-stop animation', () => {
+  it('chops the blade, fans the cards out, and lands them on their slots', () => {
+    const world = new JourneyWorld();
+    world.setScenario(0);
+    world.setSelections({});
+    const step = getStepById('doc-chunks');
+    if (!step) throw new Error('Missing doc-chunks');
+
+    let settled = false;
+    world.onSettled = () => {
+      settled = true;
+    };
+    world.playStep(step, false);
+
+    const units = internals(world).chunkCards.children as THREE.Object3D[];
+    const blade = internals(world).bladeMesh;
+    let sawFan = false;
+    let sawChop = false;
+    let elapsed = 0;
+    while (!settled && elapsed < MAX_SIM_SECONDS) {
+      world.update(FRAME);
+      elapsed += FRAME;
+      for (const unit of units) {
+        const home = unit.userData.homePos as THREE.Vector3 | undefined;
+        if (home && unit.position.distanceTo(home) > 0.3) sawFan = true;
+      }
+      if (blade && blade.position.y < 1.45) sawChop = true;
+    }
+
+    expect(settled).toBe(true);
+    expect(elapsed).toBeLessThan(8);
+    expect(sawChop, 'blade should dip during the cut').toBe(true);
+    expect(sawFan, 'cards should travel from the pile to their slots').toBe(true);
+    // Every card ends exactly on its home slot.
+    for (const unit of units) {
+      const home = unit.userData.homePos as THREE.Vector3;
+      expect(unit.position.distanceTo(home)).toBeLessThan(0.001);
+    }
+    // Just-right is the default: overlap zones are revealed afterwards.
+    expect(internals(world).chunkOverlap.visible).toBe(true);
+  });
+
+  it('replays the animation with a clearly different layout per chunk size', () => {
+    const world = new JourneyWorld();
+    world.setScenario(0);
+    world.setSelections({});
+    playUntilSettled(world, 'doc-chunks');
+
+    const pump = (seconds: number) => {
+      for (let i = 0; i < seconds * 60; i++) world.update(FRAME);
+    };
+
+    // Tiny: twice as many slivers, no overlap highlight.
+    world.setSelections({ 'doc-chunks': [0] });
+    world.setStepVisual('doc-chunks', false);
+    pump(4);
+    expect(internals(world).chunkCards.children.length).toBe(8);
+    expect(internals(world).chunkOverlap.visible).toBe(false);
+
+    // Huge: two big slabs.
+    world.setSelections({ 'doc-chunks': [2] });
+    world.setStepVisual('doc-chunks', false);
+    pump(4);
+    expect(internals(world).chunkCards.children.length).toBe(2);
+    expect(internals(world).chunkOverlap.visible).toBe(false);
+
+    // Back to just-right: four overlapping cards + glowing zones.
+    world.setSelections({ 'doc-chunks': [1] });
+    world.setStepVisual('doc-chunks', false);
+    pump(4);
+    expect(internals(world).chunkCards.children.length).toBe(4);
+    expect(internals(world).chunkOverlap.visible).toBe(true);
+  });
+
+  it('hides detail objects in the overview and restores them on exit', () => {
+    const world = new JourneyWorld();
+    world.setScenario(0);
+    world.setSelections({});
+
+    interface OverviewInternals {
+      vectorSpace: THREE.Group;
+      embedCaption: THREE.Sprite | null;
+      cabinetRecords: THREE.Group;
+    }
+    const internals = world as unknown as OverviewInternals;
+    expect(internals.embedCaption).not.toBeNull();
+    expect(internals.vectorSpace.visible).toBe(true);
+    expect(internals.embedCaption!.visible).toBe(true);
+
+    world.setOverview(true);
+    expect(internals.vectorSpace.visible).toBe(false);
+    expect(internals.embedCaption!.visible).toBe(false);
+    expect(internals.cabinetRecords.visible).toBe(false);
+
+    // The controller calls setOverview(false) then setStepVisual on exit.
+    world.setOverview(false);
+    world.setStepVisual('doc-store', false);
+    expect(internals.vectorSpace.visible).toBe(true);
+    expect(internals.embedCaption!.visible).toBe(true);
+    expect(internals.cabinetRecords.visible).toBe(true);
+  });
+
+  it('snaps straight to the final layout under reduced motion', () => {
+    const world = new JourneyWorld();
+    world.setScenario(0);
+    world.setSelections({});
+    const step = getStepById('doc-chunks');
+    if (!step) throw new Error('Missing doc-chunks');
+
+    let settled = false;
+    world.onSettled = () => {
+      settled = true;
+    };
+    world.playStep(step, true);
+
+    expect(settled).toBe(true);
+    expect(internals(world).chunkOverlap.visible).toBe(true);
+    for (const unit of internals(world).chunkCards.children) {
+      const home = unit.userData.homePos as THREE.Vector3;
+      expect(unit.position.distanceTo(home)).toBeLessThan(0.001);
+    }
+  });
+});

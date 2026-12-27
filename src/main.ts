@@ -24,8 +24,8 @@ void import('./scene/LibrarySceneController')
         if (sceneAttached) ui.handleSceneRecovered();
       },
       onStationClick: (stepId) => ui.goToStepById(stepId),
+      onVectorSelect: (pick) => ui.handleVectorPick(pick),
       onLegSettled: () => ui.handleLegSettled(),
-      onCalloutAnchor: (anchor) => ui.handleCalloutAnchor(anchor),
     });
 
     if (sceneController.isAvailable()) {

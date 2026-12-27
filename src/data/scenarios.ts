@@ -8,6 +8,12 @@ export interface ScenarioChunk {
   source: string;
   /** Whether this chunk actually answers the running question. */
   relevant: boolean;
+  /**
+   * Illustrative coordinates in the 3D meaning space shown at the embedding
+   * stop — hand-placed stand-ins for real model output, not computed vectors.
+   * Chunks sharing a `cluster` label sit near each other.
+   */
+  meaning: { cluster: string; x: number; y: number; z: number };
 }
 
 export interface Scenario {
@@ -41,6 +47,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'API introduction and versioning notes',
         source: 'API Reference v2.3',
         relevant: false,
+        meaning: { cluster: 'general reference', x: -1.75, y: 1.0, z: -0.85 },
       },
       {
         id: 'rate-limits',
@@ -48,6 +55,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: '100 requests/minute per API key',
         source: 'API Reference v2.3',
         relevant: true,
+        meaning: { cluster: 'limits & quotas', x: 0.85, y: 2.45, z: 0.65 },
       },
       {
         id: 'auth',
@@ -55,6 +63,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'Bearer tokens and key scopes',
         source: 'API Reference v2.3',
         relevant: false,
+        meaning: { cluster: 'identity & access', x: -0.55, y: 2.75, z: 1.0 },
       },
       {
         id: 'errors',
@@ -62,6 +71,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'HTTP status codes and retry hints',
         source: 'API Reference v2.3',
         relevant: false,
+        meaning: { cluster: 'general reference', x: 1.55, y: 0.95, z: -0.55 },
       },
     ],
     answer: '100 requests/minute per API key (API Reference v2.3, §Rate Limits). [1]',
@@ -101,6 +111,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'What the Auth Guide covers',
         source: 'Auth Guide',
         relevant: false,
+        meaning: { cluster: 'general reference', x: -1.75, y: 1.0, z: -0.85 },
       },
       {
         id: 'tokens',
@@ -108,6 +119,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'POST /v2/auth/token returns a bearer token',
         source: 'Auth Guide',
         relevant: true,
+        meaning: { cluster: 'auth & sessions', x: 0.7, y: 2.4, z: 0.6 },
       },
       {
         id: 'sessions',
@@ -115,6 +127,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'Session cookies and expiry rules',
         source: 'Auth Guide',
         relevant: false,
+        meaning: { cluster: 'auth & sessions', x: 1.25, y: 2.0, z: 1.05 },
       },
       {
         id: 'errors',
@@ -122,6 +135,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: '401 vs 403 responses',
         source: 'Auth Guide',
         relevant: false,
+        meaning: { cluster: 'errors & codes', x: 1.6, y: 0.95, z: -0.6 },
       },
     ],
     answer: 'POST /v2/auth/token returns a bearer token (Auth Guide, §Tokens). [1]',
@@ -160,6 +174,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'How webhook deliveries are signed',
         source: 'Internal API Notes',
         relevant: false,
+        meaning: { cluster: 'operations', x: 0.85, y: 2.35, z: 0.7 },
       },
       {
         id: 'errors',
@@ -167,6 +182,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'Error envelope format',
         source: 'Internal API Notes',
         relevant: false,
+        meaning: { cluster: 'operations', x: 1.35, y: 1.85, z: 0.15 },
       },
       {
         id: 'deploy',
@@ -174,6 +190,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'Release checklist for v2',
         source: 'Internal API Notes',
         relevant: false,
+        meaning: { cluster: 'release process', x: -0.85, y: 1.15, z: 1.15 },
       },
       {
         id: 'auth',
@@ -181,6 +198,7 @@ export const SCENARIOS: Scenario[] = [
         blurb: 'Internal service tokens',
         source: 'Internal API Notes',
         relevant: false,
+        meaning: { cluster: 'identity & access', x: -0.5, y: 2.6, z: -0.7 },
       },
     ],
     answer: "I couldn't find that in the provided docs.",

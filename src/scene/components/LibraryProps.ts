@@ -103,19 +103,21 @@ export function cardText(
   text: string,
   width = 2.4,
   height = 0.72,
-  options: { bg?: string; fg?: string; font?: string } = {}
+  options: { bg?: string; fg?: string; font?: string; bare?: boolean } = {}
 ): THREE.Sprite {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 160;
   const context = canvas.getContext('2d');
   if (!context) return new THREE.Sprite();
-  context.fillStyle = options.bg ?? '#fffdf7';
-  context.roundRect(8, 8, 496, 144, 26);
-  context.fill();
-  context.strokeStyle = '#e3d7c3';
-  context.lineWidth = 5;
-  context.stroke();
+  if (!options.bare) {
+    context.fillStyle = options.bg ?? '#fffdf7';
+    context.roundRect(8, 8, 496, 144, 26);
+    context.fill();
+    context.strokeStyle = '#e3d7c3';
+    context.lineWidth = 5;
+    context.stroke();
+  }
   context.fillStyle = options.fg ?? '#292524';
   context.font = options.font ?? '600 34px system-ui';
   context.textAlign = 'center';

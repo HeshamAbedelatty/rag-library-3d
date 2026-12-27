@@ -97,14 +97,15 @@ describe('layout safeguards', () => {
     expect(sourceCss).toMatch(
       /@media \(min-width: 960px\)[\s\S]*?\.workspace\.panel-open\s*\{[^}]*grid-template-columns:\s*clamp\(/
     );
-    expect(sourceCss).toMatch(/\.scene-callout\s*\{[^}]*z-index:\s*4/);
+    expect(sourceCss).toMatch(/\.scene-bottom\s*\{[^}]*z-index:\s*3/);
     expect(sourceCss).toMatch(/\.webgl-error\s*\{[^}]*z-index:\s*6/);
+    expect(sourceCss).toMatch(/\.scene-unavailable \.scene-bottom[\s\S]*?display:\s*none/);
     expect(sourceCss).toMatch(/\.welcome-dialog::backdrop/);
   });
 });
 
 describe('onboarding and layout controls', () => {
-  it('opens the guide and focuses the first lesson when Start the tour is chosen on mobile', () => {
+  it('keeps the guide closed on tour start and opens it from Learn more', () => {
     const { store, ui } = setup(390);
     const dialog = byId<HTMLDialogElement>('welcome-dialog');
 
@@ -115,10 +116,14 @@ describe('onboarding and layout controls', () => {
     byId<HTMLButtonElement>('btn-welcome-start').click();
 
     expect(dialog.open).toBe(false);
-    expect(byId('workspace').classList.contains('panel-open')).toBe(true);
+    expect(byId('workspace').classList.contains('panel-open')).toBe(false);
     expect(store.overview).toBe(false);
     expect(store.chapter).toBe('document');
     expect(store.step).toBe(0);
+
+    byId<HTMLButtonElement>('btn-guide').click();
+
+    expect(byId('workspace').classList.contains('panel-open')).toBe(true);
     expect(document.activeElement?.id).toBe('stage-title');
     expect(localStorage.getItem('rag-library-welcome')).toBe('seen');
     expect(ui).toBeDefined();
@@ -132,16 +137,17 @@ describe('onboarding and layout controls', () => {
     expect(byId<HTMLDialogElement>('welcome-dialog').open).toBe(false);
     expect(store.overview).toBe(true);
     expect(byId('workspace').classList.contains('panel-open')).toBe(false);
-    expect(byId('caption-title').textContent).toBe('Two journeys, one library');
-    expect(byId('caption-stage').textContent).toBe('Overview');
+    expect(byId('subtitle-title').textContent).toBe('Two journeys, one library');
+    expect(byId('subtitle-kicker').textContent).toBe('Whole Library');
     expect(byId<HTMLButtonElement>('btn-overview').getAttribute('aria-pressed')).toBe('true');
     expect(scene.states.at(-1)?.overview).toBe(true);
-    expect(document.activeElement?.id).toBe('caption-title');
+    expect(document.activeElement?.id).toBe('subtitle-title');
   });
 
   it('keeps a visible, keyboard-reachable way to close and reopen the guide on mobile', () => {
     const { ui } = setup(390);
     byId<HTMLButtonElement>('btn-welcome-start').click();
+    byId<HTMLButtonElement>('btn-guide').click();
 
     expect(byId('workspace').classList.contains('panel-open')).toBe(true);
     expect(byId<HTMLButtonElement>('btn-close-guide').hidden).toBe(false);
@@ -163,6 +169,7 @@ describe('onboarding and layout controls', () => {
   it('closes the guide with Escape and reopens it with the documented G shortcut', () => {
     setup(390);
     byId<HTMLButtonElement>('btn-welcome-start').click();
+    byId<HTMLButtonElement>('btn-guide').click();
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(byId('workspace').classList.contains('panel-open')).toBe(false);
@@ -192,16 +199,16 @@ describe('onboarding and layout controls', () => {
     overview.click();
 
     expect(store.overview).toBe(true);
-    expect(byId('caption-title').textContent).toBe('Two journeys, one library');
-    expect(byId('caption-stage').textContent).toBe('Overview');
+    expect(byId('subtitle-title').textContent).toBe('Two journeys, one library');
+    expect(byId('subtitle-kicker').textContent).toBe('Whole Library');
     expect(overview.getAttribute('aria-pressed')).toBe('true');
     expect(scene.states.at(-1)?.overview).toBe(true);
 
     overview.click();
 
     expect(store.overview).toBe(false);
-    expect(byId('caption-title').textContent).toBe(JOURNEY_STEPS[0].title);
-    expect(byId('caption-stage').textContent).toBe('Part 1 · Step 1 of 4');
+    expect(byId('subtitle-title').textContent).toBe(JOURNEY_STEPS[0].title);
+    expect(byId('subtitle-kicker').textContent).toContain('Part 1 · Step 1 of 4');
     expect(overview.getAttribute('aria-pressed')).toBe('false');
     expect(scene.states.at(-1)?.stepId).toBe('doc-intake');
   });
@@ -409,21 +416,21 @@ describe('completion, persistence, follow, and fallback', () => {
     expect(byId('tab-details').hidden).toBe(false);
     expect(byId('scenario-question').textContent).toContain('OAuth token');
     expect(byId<HTMLDialogElement>('welcome-dialog').open).toBe(false);
-    expect(byId('workspace').classList.contains('panel-open')).toBe(true);
+    expect(byId('workspace').classList.contains('panel-open')).toBe(false);
     expect(scene.states.at(-1)?.stepId).toBe('q-search');
     expect(ui).toBeDefined();
   });
 
-  it('advances automatically in Follow mode and pauses on interaction', () => {
+  it('advances automatically in Play mode and pauses on interaction', () => {
     vi.useFakeTimers();
     const { store } = setup(1440);
     byId<HTMLButtonElement>('btn-welcome-start').click();
-    const follow = byId<HTMLButtonElement>('btn-follow');
+    const play = byId<HTMLButtonElement>('btn-play');
 
-    follow.click();
+    play.click();
     expect(store.follow).toBe(true);
-    expect(follow.textContent).toBe('Pause');
-    expect(follow.getAttribute('aria-pressed')).toBe('true');
+    expect(play.textContent).toBe('Pause');
+    expect(play.getAttribute('aria-pressed')).toBe('true');
 
     vi.advanceTimersByTime(5000);
     expect(store.step).toBe(1);
@@ -432,33 +439,83 @@ describe('completion, persistence, follow, and fallback', () => {
     // Interacting with the panel pauses the tour.
     document.querySelector<HTMLButtonElement>('#stage-toggles button')?.click();
     expect(store.follow).toBe(false);
-    expect(follow.textContent).toBe('Follow');
+    expect(play.textContent).toBe('Play');
 
     // Re-enable and let it run to the chapter handoff.
-    follow.click();
+    play.click();
     store.selectStep('document', 3);
     byId<HTMLButtonElement>('btn-next').click();
     expect(store.chapter).toBe('question');
   });
 
-  it('shows the scene callout for the current step and hides it in overview', () => {
-    const { store, ui } = setup(1440);
+  it('shows the bottom subtitle for the current step and switches it in overview', () => {
+    const { store } = setup(1440);
     byId<HTMLButtonElement>('btn-welcome-start').click();
 
-    ui.handleCalloutAnchor({ x: 200, y: 300, visible: true });
-    expect(byId('scene-callout').hidden).toBe(false);
-    expect(byId('callout-label').textContent).toContain('Part 1 · Step 1');
-    expect(byId('callout-text').textContent.length).toBeGreaterThan(0);
+    expect(byId('subtitle-title').textContent).toBe(JOURNEY_STEPS[0].title);
+    expect(byId('subtitle-callout').textContent).toBe(JOURNEY_STEPS[0].callout);
+    expect(byId('subtitle-kicker').textContent).toContain('Part 1 · Step 1 of 4');
 
     byId<HTMLButtonElement>('btn-overview').click();
-    expect(byId('scene-callout').hidden).toBe(true);
+    expect(byId('subtitle-title').textContent).toBe('Two journeys, one library');
+    expect(byId('subtitle-kicker').textContent).toBe('Whole Library');
     expect(store.overview).toBe(true);
+  });
+
+  it('puts each stop’s choices on the scene with a one-line result, guide closed', () => {
+    const { store } = setup(1440);
+    byId<HTMLButtonElement>('btn-welcome-start').click();
+
+    // Chunk-size choices appear on the scene for the chunking stop.
+    store.selectStep('document', 1);
+    navButton(1).click();
+    const choices = byId('scene-choices');
+    const effect = byId('scene-choice-effect');
+    expect(choices.hidden).toBe(false);
+    expect(effect.hidden).toBe(false);
+
+    const tiny = buttonWithText(choices, 'Tiny (~64 tok)');
+    const justRight = buttonWithText(choices, 'Just Right (~512 + overlap)');
+    // Real buttons: keyboard-focusable and announcing the selected option.
+    expect(tiny.tagName).toBe('BUTTON');
+    expect(justRight.getAttribute('aria-pressed')).toBe('true');
+    expect(justRight.classList.contains('active')).toBe(true);
+    expect(effect.textContent).toContain('Self-contained chunks');
+
+    // Choices re-render on each click — re-query the fresh buttons.
+    buttonWithText(byId('scene-choices'), 'Tiny (~64 tok)').click();
+    expect(store.getToggle('doc-chunks', 0)).toBe(0);
+    expect(
+      buttonWithText(byId('scene-choices'), 'Tiny (~64 tok)').getAttribute('aria-pressed')
+    ).toBe('true');
+    expect(
+      buttonWithText(byId('scene-choices'), 'Just Right (~512 + overlap)').getAttribute(
+        'aria-pressed'
+      )
+    ).toBe('false');
+    expect(effect.textContent).toContain('lose context');
+
+    // Dense-only search, abstention, and stale index stay understandable.
+    store.selectStep('question', 1);
+    navButton(1).click();
+    buttonWithText(byId('scene-choices'), 'Dense Only').click();
+    expect(store.getToggle('q-search', 0)).toBe(1);
+    expect(byId('scene-choice-effect').textContent).toContain('exact identifiers');
+
+    store.selectStep('question', 3);
+    navButton(3).click();
+    buttonWithText(byId('scene-choices'), 'Missing Doc').click();
+    expect(byId('scene-choice-effect').textContent).toContain('abstains');
+    buttonWithText(byId('scene-choices'), 'Stale Index').click();
+    expect(byId('scene-choice-effect').textContent).toContain('stale');
+
+    // The guide never had to open for any of this.
+    expect(byId('workspace').classList.contains('panel-open')).toBe(false);
   });
 
   it('switches to reading mode when WebGL fails and re-enables the scene controls on recovery', () => {
     const { store, ui } = setup(390);
     byId<HTMLButtonElement>('btn-welcome-start').click();
-    byId<HTMLButtonElement>('btn-guide').click();
     expect(byId('workspace').classList.contains('panel-open')).toBe(false);
 
     ui.handleSceneError('This browser does not support WebGL.');
@@ -466,9 +523,11 @@ describe('completion, persistence, follow, and fallback', () => {
     expect(byId('webgl-error').hidden).toBe(false);
     expect(byId('webgl-error-message').textContent).toContain('Every lesson still works');
     expect(byId('scene-viewport').classList.contains('scene-unavailable')).toBe(true);
+    // Choices and subtitle are hidden by CSS; the guide opens instead.
+    expect(sourceCss).toMatch(/\.scene-unavailable \.scene-bottom[\s\S]*?display:\s*none/);
     expect(byId('workspace').classList.contains('panel-open')).toBe(true);
     expect(byId<HTMLButtonElement>('btn-overview').disabled).toBe(true);
-    expect(byId<HTMLButtonElement>('btn-follow').disabled).toBe(true);
+    expect(byId<HTMLButtonElement>('btn-play').disabled).toBe(true);
     expect(document.activeElement?.id).toBe('stage-title');
 
     ui.handleSceneRecovered();
@@ -476,7 +535,7 @@ describe('completion, persistence, follow, and fallback', () => {
     expect(byId('webgl-error').hidden).toBe(true);
     expect(byId('scene-viewport').classList.contains('scene-unavailable')).toBe(false);
     expect(byId<HTMLButtonElement>('btn-overview').disabled).toBe(false);
-    expect(byId<HTMLButtonElement>('btn-follow').disabled).toBe(false);
+    expect(byId<HTMLButtonElement>('btn-play').disabled).toBe(false);
     expect(store.step).toBe(0);
   });
 });
