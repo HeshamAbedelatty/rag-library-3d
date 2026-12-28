@@ -128,6 +128,19 @@ export function indexingFocus(stationId: StationId): { position: Vec3; lookAt: V
   };
 }
 
+/**
+ * Uniform front-facing camera for the Query lane: same angle and distance
+ * as the Indexing lane, aimed at the active station so the VECTOR DB never
+ * blocks it and station names don't overlap.
+ */
+export function queryFocus(stationId: StationId): { position: Vec3; lookAt: Vec3 } {
+  const target = STATION_POS[stationId];
+  return {
+    position: v3(target.x, target.y + 5.2, target.z + 8.6),
+    lookAt: v3(target.x, target.y + 0.5, target.z),
+  };
+}
+
 /** Fallback focus used for the vector database, which sits mid-room. */
 export function cabinetFocus(): { position: Vec3; lookAt: Vec3 } {
   return {

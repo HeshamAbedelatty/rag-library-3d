@@ -805,6 +805,14 @@ button:disabled {
   font-style: italic;
 }
 .data-list .data-empty { font-size: 0.78rem; color: #a8a29e; }
+.data-list .data-sub {
+  margin: 0.15rem 0 0;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #a8a29e;
+}
 
 /* Chunk bars for doc-chunks: amber caps mark the shared overlap text. */
 .chunk-bars { display: flex; flex-direction: column; gap: 0.28rem; }

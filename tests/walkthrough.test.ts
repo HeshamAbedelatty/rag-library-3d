@@ -117,7 +117,7 @@ describe('scenario outcomes keyed by step id', () => {
       '100 requests/minute'
     );
     expect(getScenarioOutcome(rateLimit, 'q-rank', [1]).answer).toContain(
-      'Six chunks add noise'
+      'Four chunks add noise'
     );
     expect(getScenarioOutcome(rateLimit, 'q-search', [2]).tone).toBe('bad');
     expect(getScenarioOutcome(SCENARIOS[1], 'q-search', [0]).answer).toContain(
@@ -136,7 +136,7 @@ describe('scenario outcomes keyed by step id', () => {
     expect(getStepFlow('q-search', [2]).output).toBe('Meaningless matches');
     expect(getStepFlow('q-rank', [1])).toMatchObject({
       action: 'Rerank and keep the top-k',
-      output: 'Top-6 context chunks',
+      output: 'Top-4 context chunks',
     });
     expect(getStepFlow('q-answer', [1]).output).toBe('Honest abstention');
     expect(getStepFlow('q-answer', [2]).output).toBe(
@@ -149,19 +149,21 @@ describe('scenario outcomes keyed by step id', () => {
     });
   });
 
-  it('retrieves only relevant chunks, aligned unless the models mismatch', () => {
+  it('keeps the top-k chunks by rerank score, aligned unless the models mismatch', () => {
     const scenario = SCENARIOS[0];
     const { cards, aligned } = getRetrievedCards(scenario, [0], [0]);
     expect(aligned).toBe(true);
-    expect(cards.every((c) => c.relevant)).toBe(true);
-    expect(cards.length).toBeLessThanOrEqual(3);
+    // k=2 focused: exactly two chunks kept, relevant ones ranked first.
+    expect(cards).toHaveLength(2);
+    expect(cards[0].relevant).toBe(true);
+
+    const top4 = getRetrievedCards(scenario, [0], [1]);
+    expect(top4.cards).toHaveLength(4);
+    expect(top4.cards.length).toBeGreaterThan(cards.length);
 
     const mismatched = getRetrievedCards(scenario, [2], [0]);
     expect(mismatched.aligned).toBe(false);
     expect(mismatched.cards.length).toBeGreaterThan(0);
-
-    const top6 = getRetrievedCards(scenario, [0], [1]);
-    expect(top6.cards.length).toBeGreaterThanOrEqual(cards.length);
   });
 });
 

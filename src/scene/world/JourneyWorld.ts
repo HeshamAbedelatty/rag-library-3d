@@ -39,6 +39,9 @@ interface Tween {
   /** Optional uniform scale animation (e.g. a vector point growing in). */
   fromScale?: number;
   toScale?: number;
+  /** Optional opacity fade on the object's material. */
+  fromOpacity?: number;
+  toOpacity?: number;
   onDone?: () => void;
 }
 
@@ -100,6 +103,7 @@ export class JourneyWorld {
   private readonly retrievedGroup = new THREE.Group();
   private readonly retrievedCards: THREE.Group[] = [];
   private readonly answerGroup = new THREE.Group();
+  private answerSheet: THREE.Mesh | null = null;
   private citationThreads: THREE.Group | null = null;
 
   // Routes and highlights
@@ -1029,12 +1033,31 @@ export class JourneyWorld {
   // ------------------------------------------------------------------
 
   private layoutAnswer(): void {
+    if (this.answerSheet) {
+      this.answerGroup.remove(this.answerSheet);
+      disposeTree(this.answerSheet);
+      this.answerSheet = null;
+    }
     if (this.citationThreads) {
       this.answerGroup.remove(this.citationThreads);
       disposeTree(this.citationThreads);
       this.citationThreads = null;
     }
     const outcome = this.selectionFor('q-answer', 0);
+    // The answer sheet itself is text-free — its colour carries the outcome
+    // (the words live in the HTML data panel).
+    const sheetColor =
+      outcome === 'outdated'
+        ? 0xfecaca
+        : outcome === 'missing' || !this.scenario.answerable
+          ? 0xfef3c7
+          : 0xfffdf7;
+    const sheet = roundedBox(1.35, 0.05, 0.9, sheetColor, 0.04);
+    sheet.position.set(WRITER_POS.x, 2.55, WRITER_POS.z);
+    sheet.rotation.y = 0.2;
+    this.answerGroup.add(sheet);
+    this.answerSheet = sheet;
+
     // Citation threads from the answer sheet back to the source cards.
     if (outcome === 'good' || (outcome !== 'missing' && outcome !== 'outdated' && this.scenario.answerable)) {
       const threads = new THREE.Group();
@@ -1086,9 +1109,10 @@ export class JourneyWorld {
       if (shortcuts) shortcuts.visible = view === 'shortcuts';
     }
 
-    // The embedding stop looks past the DB at the vector-space platform —
+    // The embedding stop looks past the DB at the vector-space platform,
+    // and the rerank/answer stops keep it from blocking the query lane —
     // fade the cabinet so it doesn't fill the foreground.
-    this.setCabinetFade(stepId === 'doc-embed' ? 0.15 : 1);
+    this.setCabinetFade(['doc-embed', 'q-rank', 'q-answer'].includes(stepId) ? 0.15 : 1);
 
     // Document token end-state. Position is owned by playStep/snapTokens —
     // only cross-chapter entry teleports it into the cabinet here.
@@ -1643,14 +1667,78 @@ export class JourneyWorld {
             this.promptTimer = null;
             this.answerGroup.visible = true;
             this.layoutAnswer();
+            // The sheet pops in once the cards have landed on the stack.
+            if (this.answerSheet) {
+              const sheet = this.answerSheet;
+              this.tweens.push({
+                obj: sheet,
+                from: sheet.position.clone(),
+                to: sheet.position.clone(),
+                t: 0,
+                dur: 420,
+                delay: 0,
+                fromScale: 0.2,
+                toScale: 1,
+                onDone: () => undefined,
+              });
+            }
           }, 400);
           done();
         });
         break;
       default:
-        finishNow();
+        // q-arrive has no token transformation — a ring pulse at the
+        // station is its "something arrived" beat.
+        if (plan.stepId === 'q-arrive' && !instant) {
+          this.playStationPulse(plan.stationId, finishNow);
+        } else {
+          finishNow();
+        }
         break;
     }
+  }
+
+  /**
+   * A short expanding ring at the station — the "something arrived" beat
+   * for stops whose arrival has no token transformation (e.g. q-arrive).
+   */
+  private playStationPulse(stationId: string, done: () => void): void {
+    const pos = STATION_POS[stationId as keyof typeof STATION_POS];
+    if (!pos) {
+      done();
+      return;
+    }
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.95, 1.05, 48),
+      new THREE.MeshBasicMaterial({
+        color: chapterTint('question'),
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(pos.x, 0.12, pos.z);
+    this.group.add(ring);
+    this.tweens.push({
+      obj: ring,
+      from: ring.position.clone(),
+      to: ring.position.clone(),
+      t: 0,
+      dur: 750,
+      delay: 0,
+      fromScale: 0.5,
+      toScale: 2.6,
+      fromOpacity: 0.85,
+      toOpacity: 0,
+      onDone: () => {
+        this.group.remove(ring);
+        ring.geometry.dispose();
+        (ring.material as THREE.Material).dispose();
+        done();
+      },
+    });
   }
 
   /** Sorting pass: cards hop into rank order. */
@@ -1850,6 +1938,18 @@ export class JourneyWorld {
         tween.obj.scale.setScalar(
           THREE.MathUtils.lerp(tween.fromScale ?? 1, tween.toScale, eased)
         );
+      }
+      if (tween.fromOpacity !== undefined && tween.toOpacity !== undefined) {
+        const material = (tween.obj as THREE.Mesh).material as
+          | (THREE.Material & { opacity: number })
+          | undefined;
+        if (material && 'opacity' in material) {
+          material.opacity = THREE.MathUtils.lerp(
+            tween.fromOpacity,
+            tween.toOpacity,
+            eased
+          );
+        }
       }
       if (k >= 1) {
         this.tweens.splice(i, 1);

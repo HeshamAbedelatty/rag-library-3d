@@ -89,7 +89,7 @@ export const FAILURE_CHIPS: FailureChipMeta[] = [
     id: 'cluttered-cards',
     label: 'Low Recall / Noise',
     detail:
-      'Too many chunks add noise and can push the right answer out of the prompt. This demo switches the example to k=6.',
+      'Too many chunks add noise and can push the right answer out of the prompt. This demo switches the example to k=4.',
     stepId: 'q-rank',
     toggleOverrides: [1],
   },

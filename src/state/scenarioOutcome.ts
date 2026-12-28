@@ -15,7 +15,7 @@ export interface StageFlow {
   output: string;
 }
 
-const TOP_K = [3, 6];
+const TOP_K = [2, 4];
 
 function optionId(step: JourneyStep, selections: number[], groupIndex: number): string | undefined {
   const group = step.toggleGroups[groupIndex];
@@ -53,7 +53,7 @@ export function getStepFlow(stepId: string, selections: number[] = []): StageFlo
       break;
     }
     case 'q-rank':
-      flow.output = optionId(step, selections, 0) === 'top6' ? 'Top-6 context chunks' : 'Top-3 context chunks';
+      flow.output = optionId(step, selections, 0) === 'top4' ? 'Top-4 context chunks' : 'Top-2 context chunks';
       break;
     case 'q-answer': {
       const outcome = optionId(step, selections, 0);
@@ -73,30 +73,127 @@ function baseOutcome(scenario: Scenario): ScenarioOutcome {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Illustrative retrieval scoring — deterministic stand-ins for real model
+// output, shared by the 3D scene, the data panel and the prompt assembly so
+// every view shows the same kept chunks.
+// ---------------------------------------------------------------------------
+
+export type SearchMode = 'hybrid' | 'dense' | 'mismatch';
+
+export interface ScoredChunk {
+  chunk: ScenarioChunk;
+  /** Retrieval (search) score. */
+  score: number;
+  /** Rerank score — mostly relevance, search score as tiebreak. */
+  rerank: number;
+}
+
+function hash01(key: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) % 10000) / 10000;
+}
+
+export function getSearchMode(searchSelections: number[] = []): SearchMode {
+  const step = JOURNEY_STEPS.find((s) => s.id === 'q-search');
+  const id = step ? optionId(step, searchSelections, 0) : 'hybrid';
+  return id === 'dense' || id === 'mismatch' ? id : 'hybrid';
+}
+
+export function getRankK(rankSelections: number[] = []): number {
+  const step = JOURNEY_STEPS.find((s) => s.id === 'q-rank');
+  const id = step ? optionId(step, rankSelections, 0) : 'top2';
+  return TOP_K[id === 'top4' ? 1 : 0];
+}
+
+/** Illustrative query vector — same model as the chunks, different text. */
+export function queryVectorNumbers(scenario: Scenario): number[] {
+  return [0, 1, 2, 3].map((i) => {
+    const v = (hash01(`${scenario.id}-q${i}`) - 0.5) * 2;
+    return Math.round(v * 100) / 100;
+  });
+}
+
+function keywordBoost(question: string, blurb: string): number {
+  const words = question.toLowerCase().match(/[a-z0-9_/]+/g) ?? [];
+  const haystack = blurb.toLowerCase();
+  let hits = 0;
+  for (const word of words) {
+    if (word.length > 3 && haystack.includes(word)) hits += 1;
+  }
+  return Math.min(0.15, hits * 0.05);
+}
+
+function clampScore(value: number): number {
+  return Math.min(0.99, Math.max(0.05, value));
+}
+
+/** One illustrative retrieval score per chunk for the given search mode. */
+export function searchScore(
+  chunk: ScenarioChunk,
+  scenario: Scenario,
+  mode: SearchMode
+): number {
+  if (mode === 'mismatch') return hash01(`${chunk.id}-xm`);
+  const base = 0.5 + 0.45 * hash01(chunk.id);
+  if (mode === 'dense') {
+    const identifierRisk = scenario.exactIdentifierSensitive && chunk.relevant ? -0.12 : 0;
+    return clampScore(base + identifierRisk);
+  }
+  return clampScore(
+    base + (chunk.relevant ? 0.12 : 0) + keywordBoost(scenario.question, chunk.blurb)
+  );
+}
+
+function rerankScore(chunk: ScenarioChunk, retrieval: number): number {
+  return 0.45 * retrieval + (chunk.relevant ? 0.5 : 0) + 0.05 * hash01(`${chunk.id}-r`);
+}
+
+/** Every chunk scored by the current search mode, best retrieval score first. */
+export function candidatePool(
+  scenario: Scenario,
+  searchSelections: number[] = []
+): ScoredChunk[] {
+  const mode = getSearchMode(searchSelections);
+  return scenario.chunks
+    .map((chunk) => {
+      const score = searchScore(chunk, scenario, mode);
+      return { chunk, score, rerank: rerankScore(chunk, score) };
+    })
+    .sort((a, b) => b.score - a.score);
+}
+
 /**
- * The cards retrieval would pull out of the cabinet for this scenario and
- * control selection. `aligned` is false when the embedding models mismatch,
- * which makes every match meaningless even if cards are returned.
+ * The cards retrieval + rerank would keep for this scenario and control
+ * selection: the top-k chunks by rerank score — relevant ones first, but
+ * irrelevant chunks fill remaining slots as noise. `aligned` is false when
+ * the embedding models mismatch, which makes every match meaningless even
+ * if cards are returned.
  */
 export function getRetrievedCards(
   scenario: Scenario,
   searchSelections: number[] = [],
   rankSelections: number[] = []
 ): { cards: ScenarioChunk[]; aligned: boolean } {
-  const searchStep = JOURNEY_STEPS.find((s) => s.id === 'q-search');
-  const rankStep = JOURNEY_STEPS.find((s) => s.id === 'q-rank');
-  const searchMode = searchStep
-    ? optionId(searchStep, searchSelections, 0)
-    : 'hybrid';
-  const k = rankStep ? TOP_K[optionId(rankStep, rankSelections, 0) === 'top6' ? 1 : 0] : TOP_K[0];
+  const mode = getSearchMode(searchSelections);
+  const k = getRankK(rankSelections);
 
-  const relevant = scenario.chunks.filter((chunk) => chunk.relevant);
-  if (searchMode === 'mismatch') {
-    // A mismatched model cannot compare coordinates: surface the nearest
-    // cards anyway so the scene can show them failing to align.
+  if (mode === 'mismatch') {
+    // A mismatched model cannot compare coordinates: surface arbitrary
+    // cards so the scene can show them failing to align.
     return { cards: scenario.chunks.slice(0, Math.max(k, 2)), aligned: false };
   }
-  return { cards: relevant.slice(0, k), aligned: true };
+  return {
+    cards: candidatePool(scenario, searchSelections)
+      .sort((a, b) => b.rerank - a.rerank)
+      .slice(0, k)
+      .map((entry) => entry.chunk),
+    aligned: true,
+  };
 }
 
 /**
@@ -153,9 +250,9 @@ export function getScenarioOutcome(
     }
 
     case 'q-rank': {
-      if (optionId(step, selections, 0) !== 'top6') return baseOutcome(scenario);
+      if (optionId(step, selections, 0) !== 'top4') return baseOutcome(scenario);
       return {
-        answer: `Six chunks add noise and latency. ${
+        answer: `Four chunks add noise and latency. ${
           scenario.answerable
             ? 'The correct chunk may still win, but the result is less reliable.'
             : 'No relevant chunk exists, so the model should still abstain.'

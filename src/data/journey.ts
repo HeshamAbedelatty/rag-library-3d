@@ -302,13 +302,13 @@ const questionChapter: JourneyChapter = {
           defaultIndex: 0,
           options: [
             {
-              id: 'top3',
-              label: 'k=3 (Focused)',
+              id: 'top2',
+              label: 'k=2 (Focused)',
               effect: 'Tight context — highest precision, but it may miss supporting detail.',
             },
             {
-              id: 'top6',
-              label: 'k=6 (Noisy)',
+              id: 'top4',
+              label: 'k=4 (Noisy)',
               effect: 'More recall, but low-relevance chunks add noise and latency.',
             },
           ],

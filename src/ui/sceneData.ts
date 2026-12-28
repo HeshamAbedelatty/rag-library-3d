@@ -3,7 +3,14 @@ import type { Scenario } from '../data/scenarios';
 import { JOURNEY_STEPS, getStepById } from '../data/journey';
 import { buildEmbedItems } from '../scene/embedSpace';
 import type { EmbedMode } from '../scene/embedSpace';
-import { getRetrievedCards, getScenarioOutcome } from '../state/scenarioOutcome';
+import {
+  candidatePool,
+  getRankK,
+  getRetrievedCards,
+  getScenarioOutcome,
+  getSearchMode,
+  queryVectorNumbers,
+} from '../state/scenarioOutcome';
 
 export interface SceneDataInput {
   stepId: string;
@@ -32,6 +39,10 @@ function row(title: string, sub?: string): HTMLElement {
 
 function note(text: string): HTMLElement {
   return el('p', 'data-note', text);
+}
+
+function subhead(text: string): HTMLElement {
+  return el('p', 'data-sub', text);
 }
 
 function empty(text: string): HTMLElement {
@@ -112,7 +123,12 @@ function renderChunksOut(
 }
 
 function renderEmbedIn(scenario: Scenario, mode: EmbedMode, out: HTMLElement): void {
-  const n = mode === 'tiny' ? scenario.chunks.length * 2 : Math.ceil(scenario.chunks.length / 2);
+  const n =
+    mode === 'tiny'
+      ? scenario.chunks.length * 2
+      : mode === 'huge'
+        ? Math.ceil(scenario.chunks.length / 2)
+        : scenario.chunks.length;
   out.append(row(`${n} chunks`, 'text → embedding model'));
 }
 
@@ -143,28 +159,42 @@ function renderQuestionIn(scenario: Scenario, out: HTMLElement): void {
   out.append(row(`“${scenario.question}”`, 'plain-language question'));
 }
 
+function scoreRow(label: string, sub: string): HTMLElement {
+  return row(label, sub);
+}
+
 function renderSearchOut(
   scenario: Scenario,
   selections: Record<string, number[]>,
   out: HTMLElement
 ): void {
   const searchSel = selections['q-search'] ?? [];
-  const rankSel = selections['q-rank'] ?? [];
-  const { cards, aligned } = getRetrievedCards(scenario, searchSel, rankSel);
-  if (cards.length === 0) {
-    out.append(empty('No cards retrieved.'));
-    return;
-  }
-  cards.forEach((card, i) => {
-    out.append(row(`${i + 1}. ${card.label}`, card.blurb));
-  });
+  const mode = getSearchMode(searchSel);
+  const pool = candidatePool(scenario, searchSel);
   out.append(
-    note(
-      aligned
-        ? 'Query and chunks share one embedding model — scores are meaningful.'
-        : 'Different embedding models — these matches cannot be compared.'
-    )
+    row(`query vec ≈ [${queryVectorNumbers(scenario).join(', ')}]`, 'same model · illustrative')
   );
+  out.append(subhead('matches'));
+  pool.slice(0, 5).forEach((entry, i) => {
+    out.append(
+      scoreRow(`${i + 1}. ${entry.chunk.label}`, `score ${entry.score.toFixed(2)}`)
+    );
+  });
+  if (mode === 'mismatch') {
+    out.append(
+      note('Different embedding models — these scores cannot be compared; every match is meaningless.')
+    );
+  } else if (mode === 'dense') {
+    out.append(
+      note(
+        scenario.exactIdentifierSensitive
+          ? 'Dense-only: paraphrases score well, but exact identifiers can sink.'
+          : 'Dense-only: meaning similarity, no keyword boost.'
+      )
+    );
+  } else {
+    out.append(note('Hybrid: meaning similarity + keyword match.'));
+  }
 }
 
 function renderRankOut(
@@ -174,15 +204,74 @@ function renderRankOut(
 ): void {
   const searchSel = selections['q-search'] ?? [];
   const rankSel = selections['q-rank'] ?? [];
-  const { cards } = getRetrievedCards(scenario, searchSel, rankSel);
-  if (cards.length === 0) {
-    out.append(empty('The sorting tray stays empty — nothing cleared the threshold.'));
-    return;
-  }
-  cards.forEach((card, i) => {
-    out.append(row(`#${i + 1} ${card.label}`, card.relevant ? 'relevant' : 'context'));
+  const k = getRankK(rankSel);
+  const pool = candidatePool(scenario, searchSel);
+  const { cards, aligned } = getRetrievedCards(scenario, searchSel, rankSel);
+  const rerankById = new Map(pool.map((entry) => [entry.chunk.id, entry.rerank]));
+  const keptIds = new Set(cards.map((card) => card.id));
+
+  out.append(subhead('retrieval order'));
+  pool.slice(0, 6).forEach((entry, i) => {
+    out.append(
+      scoreRow(`${i + 1}. ${entry.chunk.label}`, `score ${entry.score.toFixed(2)}`)
+    );
   });
-  out.append(note('Only the top-k cards continue to the generator.'));
+
+  out.append(subhead(`after rerank · top-k = ${k}`));
+  if (cards.length === 0) {
+    out.append(empty('Nothing cleared the bar — the tray stays empty.'));
+  } else {
+    // Kept chunks in rerank order, each marked relevant or noise.
+    const ranked = [...cards].sort(
+      (a, b) => (rerankById.get(b.id) ?? 0) - (rerankById.get(a.id) ?? 0)
+    );
+    ranked.forEach((card, i) => {
+      const score = rerankById.get(card.id) ?? 0;
+      out.append(
+        scoreRow(
+          `#${i + 1} ${card.label}`,
+          `kept · ${card.relevant ? 'relevant' : 'noise'} · score ${score.toFixed(2)}`
+        )
+      );
+    });
+  }
+  const cut = pool.length - keptIds.size;
+  out.append(
+    note(
+      aligned
+        ? `${cut} candidate${cut === 1 ? '' : 's'} cut — only the top-k continue to the generator.`
+        : 'Models mismatch — rerank cannot rescue meaningless scores.'
+    )
+  );
+}
+
+/** The assembled prompt shown on the In side of the answer stop. */
+function renderAnswerIn(
+  scenario: Scenario,
+  selections: Record<string, number[]>,
+  out: HTMLElement
+): void {
+  out.append(row('rules', 'answer only from context · cite [n] · abstain if unsupported'));
+  out.append(row(`“${scenario.question}”`, 'user question'));
+  const { cards } = getRetrievedCards(
+    scenario,
+    selections['q-search'] ?? [],
+    selections['q-rank'] ?? []
+  );
+  out.append(subhead('context · top-k'));
+  if (cards.length === 0) {
+    out.append(empty('no chunks — the model has nothing to ground on'));
+  } else {
+    // Same kept chunks as the 3D tray; only relevant ones are citable.
+    cards.forEach((card, i) => {
+      out.append(
+        row(
+          `[${i + 1}] ${card.label}`,
+          card.relevant ? `${card.blurb} · citable` : `${card.blurb} · noise — not citable`
+        )
+      );
+    });
+  }
 }
 
 function renderAnswerOut(
@@ -248,8 +337,7 @@ export function renderSceneData(root: HTMLElement, input: SceneDataInput): void 
       renderRankOut(scenario, input.selections, dataOut);
       break;
     case 'q-answer':
-      renderQuestionIn(scenario, dataIn);
-      dataIn.append(note('prompt = rules + question + top-k chunks'));
+      renderAnswerIn(scenario, input.selections, dataIn);
       renderAnswerOut(scenario, step.id, input.selections, dataOut);
       break;
     default:

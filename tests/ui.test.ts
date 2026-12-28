@@ -290,9 +290,10 @@ describe('two-journey navigation', () => {
 
 describe('lesson state consistency', () => {
   it('changes the running example when a step control changes the outcome', () => {
-    const { store } = setup(1440);
+    const { store, ui } = setup(1440);
     byId<HTMLButtonElement>('btn-welcome-start').click();
     store.selectStep('question', 3);
+    ui.render();
     navButton(3).click();
 
     expect(byId('scenario-answer').textContent).toContain('100 requests/minute');
@@ -321,9 +322,10 @@ describe('lesson state consistency', () => {
   });
 
   it('uses all three running examples and never claims an answer for the missing-doc example', () => {
-    const { store } = setup(1440);
+    const { store, ui } = setup(1440);
     byId<HTMLButtonElement>('btn-welcome-start').click();
     store.selectStep('question', 3);
+    ui.render();
     navButton(3).click();
     const picker = byId('scenario-picker');
     const pickerButtons = Array.from(picker.querySelectorAll<HTMLButtonElement>('button'));
@@ -354,10 +356,10 @@ describe('lesson state consistency', () => {
     expect(store.currentStepId()).toBe('q-rank');
     expect(store.activeFailure).toBe('cluttered-cards');
     expect(store.getToggle('q-rank', 0)).toBe(1);
-    expect(byId('scenario-answer').textContent).toContain('Six chunks add noise');
+    expect(byId('scenario-answer').textContent).toContain('Four chunks add noise');
     expect(byId('toggle-effect').textContent).toContain('More recall');
     expect(byId('failure-detail').hidden).toBe(false);
-    expect(byId('failure-detail').textContent).toContain('k=6');
+    expect(byId('failure-detail').textContent).toContain('k=4');
     expect(document.activeElement?.id).toBe('failure-detail');
 
     const activeChip = buttonWithText(byId('failure-chips'), 'Low Recall / Noise');
@@ -537,5 +539,84 @@ describe('completion, persistence, follow, and fallback', () => {
     expect(byId<HTMLButtonElement>('btn-overview').disabled).toBe(false);
     expect(byId<HTMLButtonElement>('btn-play').disabled).toBe(false);
     expect(store.step).toBe(0);
+  });
+});
+
+describe('data panel follows toggle choices', () => {
+  const outText = () => byId('data-out').textContent ?? '';
+  const inText = () => byId('data-in').textContent ?? '';
+  const toggle = (group: number, option: number) =>
+    document.querySelector<HTMLButtonElement>(
+      `#stage-toggles button[data-group-index="${group}"][data-option-index="${option}"]`
+    )!.click();
+
+  it('chunk size choice updates the doc-chunks panel without changing stops', () => {
+    const { store, ui } = setup(1440);
+    byId<HTMLButtonElement>('btn-welcome-start').click();
+    store.selectStep('document', 1);
+    ui.render();
+    const before = outText();
+    expect(store.currentStepId()).toBe('doc-chunks');
+
+    toggle(0, 0); // tiny fragments
+    expect(store.currentStepId()).toBe('doc-chunks');
+    expect(outText()).not.toBe(before);
+    expect(outText()).toContain('fragments');
+
+    toggle(0, 2); // huge slabs
+    expect(outText()).toContain('slabs');
+  });
+
+  it('search style choice updates the q-search panel without changing stops', () => {
+    const { store, ui } = setup(1440);
+    byId<HTMLButtonElement>('btn-welcome-start').click();
+    store.selectStep('question', 1);
+    ui.render();
+    const before = outText();
+    expect(store.currentStepId()).toBe('q-search');
+
+    toggle(0, 2); // different embedding model
+    expect(store.currentStepId()).toBe('q-search');
+    expect(outText()).not.toBe(before);
+    expect(outText().toLowerCase()).toContain('meaningless');
+
+    toggle(0, 1); // dense only
+    expect(outText().toLowerCase()).toContain('dense-only');
+  });
+
+  it('top-k choice updates the q-rank panel without changing stops', () => {
+    const { store, ui } = setup(1440);
+    byId<HTMLButtonElement>('btn-welcome-start').click();
+    store.selectStep('question', 2);
+    ui.render();
+    const before = outText();
+    expect(store.currentStepId()).toBe('q-rank');
+
+    toggle(0, 1); // k=4
+    expect(store.currentStepId()).toBe('q-rank');
+    expect(outText()).not.toBe(before);
+    expect(outText()).toContain('top-k = 4');
+
+    toggle(0, 0); // back to k=2
+    expect(outText()).toContain('top-k = 2');
+  });
+
+  it('answer outcome choice updates the q-answer panel without changing stops', () => {
+    const { store, ui } = setup(1440);
+    byId<HTMLButtonElement>('btn-welcome-start').click();
+    store.selectStep('question', 3);
+    ui.render();
+    const before = outText();
+    expect(store.currentStepId()).toBe('q-answer');
+
+    toggle(0, 1); // missing doc → abstain
+    expect(store.currentStepId()).toBe('q-answer');
+    expect(outText()).not.toBe(before);
+    expect(outText().toLowerCase()).toContain("couldn't find that in the provided docs");
+
+    toggle(0, 2); // stale index
+    expect(outText()).not.toContain("couldn't find that in the provided docs");
+    // The prompt side keeps the same kept chunks regardless of outcome.
+    expect(inText()).toContain('rules');
   });
 });

@@ -3,9 +3,8 @@ import {
   RETRIEVAL_LEG,
   STATION_POS,
   STEP_WAYPOINTS,
-  cabinetFocus,
-  focusForStation,
   indexingFocus,
+  queryFocus,
   vectorSpaceFocus,
 } from './layout';
 import type { Vec3 } from './layout';
@@ -96,16 +95,14 @@ export function planStep(step: JourneyStep): StepPlan {
       legs.push([...waypoints]);
   }
 
-  // Indexing stops share one front-facing camera; doc-embed keeps the
+  // Both lanes share one front-facing camera per stop; doc-embed keeps the
   // wider vector-space frame so the points stay visible.
   const focus =
     step.chapterId === 'document'
       ? step.stationId === 'embedding'
         ? vectorSpaceFocus()
         : indexingFocus(step.stationId)
-      : step.stationId === 'cabinet'
-        ? cabinetFocus()
-        : focusForStation(step.stationId);
+      : queryFocus(step.stationId);
 
   const durationMs =
     legs.reduce((sum, leg) => sum + legDuration(leg), 0) +

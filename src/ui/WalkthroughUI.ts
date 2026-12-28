@@ -811,6 +811,7 @@ export class WalkthroughUI {
     this.renderScenario();
     this.renderFlow();
     this.renderSceneChoices();
+    this.renderSceneDataPanel(this.store.currentStepId());
     this.persistProgress();
     this.syncSceneState();
     focusRoot
