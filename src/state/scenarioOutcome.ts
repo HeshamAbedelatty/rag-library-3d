@@ -104,6 +104,24 @@ export function getSearchMode(searchSelections: number[] = []): SearchMode {
   return id === 'dense' || id === 'mismatch' ? id : 'hybrid';
 }
 
+function answerOutcomeId(answerSelections: number[] = []): string | undefined {
+  const step = JOURNEY_STEPS.find((s) => s.id === 'q-answer');
+  return step ? optionId(step, answerSelections, 0) : undefined;
+}
+
+/**
+ * The corpus retrieval actually searches. The q-answer "Missing Doc"
+ * choice simulates the relevant document never being indexed, so its
+ * chunks are absent from retrieval, the panel, the 3D cards and the prompt.
+ */
+export function retrievalCorpus(
+  scenario: Scenario,
+  answerSelections: number[] = []
+): Scenario {
+  if (answerOutcomeId(answerSelections) !== 'missing') return scenario;
+  return { ...scenario, chunks: scenario.chunks.filter((chunk) => !chunk.relevant) };
+}
+
 export function getRankK(rankSelections: number[] = []): number {
   const step = JOURNEY_STEPS.find((s) => s.id === 'q-rank');
   const id = step ? optionId(step, rankSelections, 0) : 'top2';
@@ -145,7 +163,7 @@ export function searchScore(
     return clampScore(base + identifierRisk);
   }
   return clampScore(
-    base + (chunk.relevant ? 0.12 : 0) + keywordBoost(scenario.question, chunk.blurb)
+    base + (chunk.relevant ? 0.18 : 0) + keywordBoost(scenario.question, chunk.blurb)
   );
 }
 
@@ -156,15 +174,20 @@ function rerankScore(chunk: ScenarioChunk, retrieval: number): number {
 /** Every chunk scored by the current search mode, best retrieval score first. */
 export function candidatePool(
   scenario: Scenario,
-  searchSelections: number[] = []
+  searchSelections: number[] = [],
+  answerSelections: number[] = []
 ): ScoredChunk[] {
   const mode = getSearchMode(searchSelections);
-  return scenario.chunks
+  const corpus = retrievalCorpus(scenario, answerSelections);
+  return corpus.chunks
     .map((chunk) => {
       const score = searchScore(chunk, scenario, mode);
       return { chunk, score, rerank: rerankScore(chunk, score) };
     })
-    .sort((a, b) => b.score - a.score);
+    .sort(
+      (a, b) =>
+        b.score - a.score || Number(b.chunk.relevant) - Number(a.chunk.relevant)
+    );
 }
 
 /**
@@ -177,18 +200,20 @@ export function candidatePool(
 export function getRetrievedCards(
   scenario: Scenario,
   searchSelections: number[] = [],
-  rankSelections: number[] = []
+  rankSelections: number[] = [],
+  answerSelections: number[] = []
 ): { cards: ScenarioChunk[]; aligned: boolean } {
   const mode = getSearchMode(searchSelections);
   const k = getRankK(rankSelections);
+  const corpus = retrievalCorpus(scenario, answerSelections);
 
   if (mode === 'mismatch') {
     // A mismatched model cannot compare coordinates: surface arbitrary
     // cards so the scene can show them failing to align.
-    return { cards: scenario.chunks.slice(0, Math.max(k, 2)), aligned: false };
+    return { cards: corpus.chunks.slice(0, Math.max(k, 2)), aligned: false };
   }
   return {
-    cards: candidatePool(scenario, searchSelections)
+    cards: candidatePool(scenario, searchSelections, answerSelections)
       .sort((a, b) => b.rerank - a.rerank)
       .slice(0, k)
       .map((entry) => entry.chunk),

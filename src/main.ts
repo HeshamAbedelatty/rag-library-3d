@@ -6,7 +6,7 @@ import { WalkthroughUI } from './ui/WalkthroughUI';
 document.documentElement.lang = projectConfig.language;
 document.documentElement.dir = projectConfig.direction;
 
-const canvas = document.querySelector<HTMLCanvasElement>('#library-canvas');
+const canvas = document.querySelector<HTMLCanvasElement>('#pipeline-canvas');
 const viewport = document.querySelector<HTMLElement>('#scene-stage');
 if (!canvas || !viewport) {
   throw new Error('Required scene elements not found');
@@ -16,9 +16,9 @@ const store = new WalkthroughStore();
 const ui = new WalkthroughUI(store);
 let sceneAttached = false;
 
-void import('./scene/LibrarySceneController')
-  .then(({ LibrarySceneController }) => {
-    const sceneController = new LibrarySceneController(canvas, viewport, {
+void import('./scene/PipelineSceneController')
+  .then(({ PipelineSceneController }) => {
+    const sceneController = new PipelineSceneController(canvas, viewport, {
       onError: (message) => ui.handleSceneError(message),
       onRecovered: () => {
         if (sceneAttached) ui.handleSceneRecovered();

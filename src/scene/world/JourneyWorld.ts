@@ -17,7 +17,7 @@ import {
   v3,
 } from '../layout';
 import type { Vec3 } from '../layout';
-import { box, disposeTree, roundedBox, sphere } from '../components/LibraryProps';
+import { box, disposeTree, roundedBox, sphere } from '../components/PipelineProps';
 import { htmlLabel } from '../htmlLabels';
 
 const DRAWER_POS = v3(2.4, 1.3, 1.35);
@@ -991,7 +991,12 @@ export class JourneyWorld {
     this.clearRetrievedCards();
     const searchSel = this.selections['q-search'] ?? [];
     const rankSel = this.selections['q-rank'] ?? [];
-    const { cards, aligned } = getRetrievedCards(this.scenario, searchSel, rankSel);
+    const { cards, aligned } = getRetrievedCards(
+      this.scenario,
+      searchSel,
+      rankSel,
+      this.selections['q-answer'] ?? []
+    );
     this.retrievedAligned = aligned;
     if (cards.length === 0) return;
 
@@ -1109,11 +1114,6 @@ export class JourneyWorld {
       if (shortcuts) shortcuts.visible = view === 'shortcuts';
     }
 
-    // The embedding stop looks past the DB at the vector-space platform,
-    // and the rerank/answer stops keep it from blocking the query lane —
-    // fade the cabinet so it doesn't fill the foreground.
-    this.setCabinetFade(['doc-embed', 'q-rank', 'q-answer'].includes(stepId) ? 0.15 : 1);
-
     // Document token end-state. Position is owned by playStep/snapTokens —
     // only cross-chapter entry teleports it into the cabinet here.
     if (chapter === 'question') {
@@ -1134,6 +1134,12 @@ export class JourneyWorld {
     // In the question chapter, unrelated vectors fade so the answerable
     // chunk's point stands out (all fade when nothing can answer).
     this.applyVectorFocus(embedStored && chapter === 'question');
+
+    // The embedding stop looks past the DB at the vector-space platform,
+    // and the rerank/answer stops keep it from blocking the query lane —
+    // fade the cabinet so it doesn't fill the foreground. Runs after
+    // applyVectorFocus so the fade wins over per-record dimming.
+    this.setCabinetFade(['doc-embed', 'q-rank', 'q-answer'].includes(stepId) ? 0.15 : 1);
 
     // A scenario swap while parked on the stop replays the embedding flight.
     if (stepId === 'doc-embed' && this.embedDirty) {

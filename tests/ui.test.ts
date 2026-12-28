@@ -129,7 +129,7 @@ describe('onboarding and layout controls', () => {
     expect(ui).toBeDefined();
   });
 
-  it('makes Just look around open the whole-library overview with the guide closed', () => {
+  it('makes Just look around open the pipeline overview with the guide closed', () => {
     const { store, scene } = setup(390);
 
     byId<HTMLButtonElement>('btn-welcome-skip').click();
@@ -137,8 +137,8 @@ describe('onboarding and layout controls', () => {
     expect(byId<HTMLDialogElement>('welcome-dialog').open).toBe(false);
     expect(store.overview).toBe(true);
     expect(byId('workspace').classList.contains('panel-open')).toBe(false);
-    expect(byId('subtitle-title').textContent).toBe('Two journeys, one library');
-    expect(byId('subtitle-kicker').textContent).toBe('Whole Library');
+    expect(byId('subtitle-title').textContent).toBe('Two journeys, one pipeline');
+    expect(byId('subtitle-kicker').textContent).toBe('Overview');
     expect(byId<HTMLButtonElement>('btn-overview').getAttribute('aria-pressed')).toBe('true');
     expect(scene.states.at(-1)?.overview).toBe(true);
     expect(document.activeElement?.id).toBe('subtitle-title');
@@ -199,8 +199,8 @@ describe('onboarding and layout controls', () => {
     overview.click();
 
     expect(store.overview).toBe(true);
-    expect(byId('subtitle-title').textContent).toBe('Two journeys, one library');
-    expect(byId('subtitle-kicker').textContent).toBe('Whole Library');
+    expect(byId('subtitle-title').textContent).toBe('Two journeys, one pipeline');
+    expect(byId('subtitle-kicker').textContent).toBe('Overview');
     expect(overview.getAttribute('aria-pressed')).toBe('true');
     expect(scene.states.at(-1)?.overview).toBe(true);
 
@@ -278,7 +278,7 @@ describe('two-journey navigation', () => {
     // Station directory button for the cabinet.
     const cabinetItem = Array.from(
       document.querySelectorAll<HTMLElement>('#station-list li')
-    ).find((li) => li.textContent?.includes('Vector Database Cabinet'));
+    ).find((li) => li.textContent?.includes('Vector Database'));
     const jump = cabinetItem?.querySelector<HTMLButtonElement>('.station-link');
     expect(jump).toBeTruthy();
     jump!.click();
@@ -459,8 +459,8 @@ describe('completion, persistence, follow, and fallback', () => {
     expect(byId('subtitle-kicker').textContent).toContain('Part 1 · Step 1 of 4');
 
     byId<HTMLButtonElement>('btn-overview').click();
-    expect(byId('subtitle-title').textContent).toBe('Two journeys, one library');
-    expect(byId('subtitle-kicker').textContent).toBe('Whole Library');
+    expect(byId('subtitle-title').textContent).toBe('Two journeys, one pipeline');
+    expect(byId('subtitle-kicker').textContent).toBe('Overview');
     expect(store.overview).toBe(true);
   });
 

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { SCENARIOS } from '../src/data/scenarios';
 import { buildEmbedItems } from '../src/scene/embedSpace';
-import { getRetrievedCards } from '../src/state/scenarioOutcome';
+import { candidatePool, getRetrievedCards } from '../src/state/scenarioOutcome';
 import { renderSceneData } from '../src/ui/sceneData';
 
 function panel(): HTMLElement {
@@ -136,5 +136,51 @@ describe('sceneData query stops', () => {
     expect(cards.every((c) => !c.relevant)).toBe(true);
     const out = document.getElementById('data-out')!.textContent ?? '';
     expect(out.toLowerCase()).toContain("couldn't find that in the provided docs");
+  });
+
+  it('Missing Doc removes every relevant chunk from retrieval, panel and prompt — all scenarios', () => {
+    for (const [index, scenario] of SCENARIOS.entries()) {
+      const relevant = scenario.chunks.filter((c) => c.relevant);
+      const root = panel();
+      renderSceneData(root, {
+        stepId: 'q-answer',
+        scenarioIndex: index,
+        selections: { 'q-answer': [1] }, // Missing Doc
+      });
+
+      // Retrieval keeps only noise — the relevant chunk is gone entirely.
+      const { cards } = getRetrievedCards(scenario, [], [], [1]);
+      expect(cards.every((c) => !c.relevant), scenario.id).toBe(true);
+      for (const chunk of relevant) {
+        expect(cards.some((c) => c.id === chunk.id), `${scenario.id}/${chunk.id}`).toBe(false);
+      }
+
+      // The prompt context shows no citable chunk and no relevant label.
+      const inText = document.getElementById('data-in')!.textContent ?? '';
+      expect(inText, scenario.id).not.toContain('· citable');
+      for (const chunk of relevant) {
+        expect(inText, `${scenario.id}/${chunk.label}`).not.toContain(chunk.label);
+      }
+
+      // The outcome abstains and the panel uses plain wording, not raw tones.
+      const outText = document.getElementById('data-out')!.textContent ?? '';
+      expect(outText.toLowerCase(), scenario.id).toContain('abstain');
+      expect(outText, scenario.id).not.toContain('warn');
+      expect(outText, scenario.id).not.toContain('bad');
+    }
+  });
+
+  it('hybrid search ranks the relevant chunk clearly first for every answerable scenario', () => {
+    for (const scenario of SCENARIOS) {
+      const relevantEntries = candidatePool(scenario, [0]).filter((e) => e.chunk.relevant);
+      if (relevantEntries.length === 0) continue;
+      const pool = candidatePool(scenario, [0]);
+      expect(pool[0].chunk.relevant, scenario.id).toBe(true);
+      const bestRelevant = Math.max(...relevantEntries.map((e) => e.score));
+      const bestNoise = Math.max(
+        ...pool.filter((e) => !e.chunk.relevant).map((e) => e.score)
+      );
+      expect(bestRelevant - bestNoise, scenario.id).toBeGreaterThan(0.03);
+    }
   });
 });

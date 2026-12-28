@@ -76,13 +76,6 @@ export const RETRIEVAL_LEG: Vec3[] = [
   STATION_POS.ranking,
 ];
 
-/** Waypoints for the ranked cards moving on to the generator's prompt stack. */
-export const PROMPT_LEG: Vec3[] = [
-  STATION_POS.ranking,
-  v3(6.5, TOKEN_Y, 3.8),
-  v3(8.6, 1.5, 3.9),
-];
-
 export const OVERVIEW_CAMERA = {
   // Steep, fairly close angle: the lanes separate vertically on screen so
   // the mid-room VECTOR DB reads as sitting *between* them, and the blocks
@@ -98,22 +91,6 @@ const CHAPTER_TINT: Record<ChapterId, number> = {
 
 export function chapterTint(chapterId: ChapterId): number {
   return CHAPTER_TINT[chapterId];
-}
-
-/**
- * Camera focus for a step: frame the active station and the token's
- * destination. The controller widens the offset on portrait viewports.
- */
-export function focusForStation(stationId: StationId): { position: Vec3; lookAt: Vec3 } {
-  const target = STATION_POS[stationId];
-  // Pull the camera back along the radial direction from the room centre,
-  // with extra height so the token and station both stay in frame.
-  const dirX = target.x === 0 ? 0 : Math.sign(target.x);
-  const dirZ = target.z > 0 ? 1 : 0.6;
-  return {
-    position: v3(target.x + dirX * 7.5, target.y + 6.0, target.z + 5.8 + dirZ * 3.2),
-    lookAt: v3(target.x, target.y + 0.4, target.z),
-  };
 }
 
 /**
@@ -138,14 +115,6 @@ export function queryFocus(stationId: StationId): { position: Vec3; lookAt: Vec3
   return {
     position: v3(target.x, target.y + 5.2, target.z + 8.6),
     lookAt: v3(target.x, target.y + 0.5, target.z),
-  };
-}
-
-/** Fallback focus used for the vector database, which sits mid-room. */
-export function cabinetFocus(): { position: Vec3; lookAt: Vec3 } {
-  return {
-    position: v3(2.4, 8, 11),
-    lookAt: v3(2.4, 1.7, -0.2),
   };
 }
 

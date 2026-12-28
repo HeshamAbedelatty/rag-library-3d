@@ -1,5 +1,5 @@
-import { FAILURE_CHIPS, STATION_CARDS, STEP_QUIZZES } from '../data/libraryMeta';
-import type { FailureChipMeta } from '../data/libraryMeta';
+import { FAILURE_CHIPS, STATION_CARDS, STEP_QUIZZES } from '../data/stationMeta';
+import type { FailureChipMeta } from '../data/stationMeta';
 import { GLOSSARY } from '../data/glossary';
 import { SCENARIOS } from '../data/scenarios';
 import {
@@ -95,6 +95,7 @@ export class WalkthroughUI {
   private readonly sceneChoiceEffect = this.mustQuery<HTMLElement>('#scene-choice-effect');
   private readonly vectorPicks = this.mustQuery<HTMLElement>('#vector-picks');
   private readonly vectorPickDetail = this.mustQuery<HTMLElement>('#vector-pick-detail');
+  private readonly sceneScenario = this.mustQuery<HTMLElement>('#scene-scenario');
   private readonly sceneData = this.mustQuery<HTMLElement>('#scene-data');
   private readonly subtitleKicker = this.mustQuery<HTMLElement>('#subtitle-kicker');
   private readonly subtitleTitle = this.mustQuery<HTMLElement>('#subtitle-title');
@@ -117,6 +118,7 @@ export class WalkthroughUI {
     this.restoreProgress();
     this.bindStaticControls();
     this.buildScenarioPicker();
+    this.buildSceneScenarioPicker();
     this.buildStationDirectory();
     this.renderChapterNav();
     this.renderStageNav();
@@ -549,6 +551,19 @@ export class WalkthroughUI {
     this.persistProgress();
   }
 
+  /** The same running-example picker, mirrored on the scene for guide-closed use. */
+  private buildSceneScenarioPicker(): void {
+    this.sceneScenario.replaceChildren();
+    SCENARIOS.forEach((scenario, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = scenario.name;
+      button.dataset.scenarioIndex = String(index);
+      button.addEventListener('click', () => this.selectScenario(index));
+      this.sceneScenario.append(button);
+    });
+  }
+
   private selectScenario(index: number): void {
     this.stopFollow();
     this.clearFailureSelection();
@@ -743,6 +758,11 @@ export class WalkthroughUI {
     const scenario = SCENARIOS[this.store.scenario] ?? SCENARIOS[0];
     const stepId = this.store.currentStepId();
     this.scenarioPicker.querySelectorAll<HTMLButtonElement>('button').forEach((button, index) => {
+      const active = index === this.store.scenario;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    this.sceneScenario.querySelectorAll<HTMLButtonElement>('button').forEach((button, index) => {
       const active = index === this.store.scenario;
       button.classList.toggle('active', active);
       button.setAttribute('aria-pressed', String(active));
@@ -1195,13 +1215,13 @@ export class WalkthroughUI {
     );
     if (!this.chapterNote.hidden) {
       this.chapterNote.textContent =
-        'Part 2 assumes the demo document is already indexed in the cabinet — the stored chunk cards are waiting for the question.';
+        'Part 2 assumes the demo document is already indexed in the database — the stored chunks are waiting for the question.';
     }
 
     if (this.store.overview) {
-      this.subtitleKicker.textContent = 'Whole Library';
+      this.subtitleKicker.textContent = 'Overview';
       this.subtitleKicker.className = 'subtitle-kicker wing-overview';
-      this.subtitleTitle.textContent = 'Two journeys, one library';
+      this.subtitleTitle.textContent = 'Two journeys, one pipeline';
       this.subtitleCallout.textContent =
         'Teal = the document’s journey · Amber = the question’s journey';
     } else {
@@ -1277,7 +1297,7 @@ export class WalkthroughUI {
 
     if (stepChanged || overviewChanged) {
       this.liveAnnouncement.textContent = this.store.overview
-        ? 'Whole Library overview. Both journeys are visible — teal for the document, amber for the question.'
+        ? 'Overview. Both journeys are visible — teal for the document, amber for the question.'
         : `${partLabel}: ${step.title}. ${step.question}`;
     }
 

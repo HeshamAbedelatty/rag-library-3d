@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Smart Library 3D — A Beginner's Guide to RAG</title>
+    <title>RAG Pipeline 3D — A Beginner's Guide to RAG</title>
     <meta
       name="description"
       content="An interactive 3D English walkthrough explaining Retrieval-Augmented Generation (RAG) for beginners."
@@ -16,7 +16,7 @@
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">RAG</span>
           <div>
-            <h1>Smart Library 3D</h1>
+            <h1>RAG Pipeline 3D</h1>
             <p>Retrieval-Augmented Generation, explained as two journeys</p>
           </div>
         </div>
@@ -41,7 +41,7 @@
               Hide guide
             </button>
           </div>
-          <h2 id="stage-title" tabindex="-1">Welcome to the Smart Library</h2>
+          <h2 id="stage-title" tabindex="-1">Welcome to RAG Pipeline 3D</h2>
           <p id="stage-question" class="stage-question"></p>
           <p id="chapter-note" class="chapter-note" hidden></p>
           <div class="scenario-card">
@@ -180,7 +180,7 @@
         <section id="scene-viewport" class="scene-viewport" aria-label="Interactive 3D RAG pipeline">
           <div class="scene-main">
           <div class="scene-stage" id="scene-stage">
-          <canvas id="library-canvas" aria-label="3D RAG pipeline scene"></canvas>
+          <canvas id="pipeline-canvas" aria-label="3D RAG pipeline scene"></canvas>
           <div id="webgl-error" class="webgl-error" role="alert" hidden>
             <strong>3D view unavailable</strong>
             <p id="webgl-error-message"></p>
@@ -251,6 +251,7 @@
               <p id="scene-choice-effect" class="scene-choice-effect" hidden></p>
               <div id="vector-picks" class="vector-picks" hidden></div>
               <p id="vector-pick-detail" class="vector-pick-detail" hidden></p>
+              <div id="scene-scenario" class="scene-scenario" role="group" aria-label="Running example"></div>
               <div id="scene-subtitle" class="scene-subtitle">
                 <span id="subtitle-kicker" class="subtitle-kicker"></span>
                 <strong id="subtitle-title" tabindex="-1"></strong>
@@ -289,17 +290,17 @@
         <p class="welcome-kicker">Interactive 3D explainer</p>
         <h2 id="welcome-title">What is RAG?</h2>
         <p id="welcome-summary" class="welcome-sub">
-          RAG gives an AI a library card: it looks up relevant pages before answering, so the answer
+          RAG gives an AI a reference card: it looks up relevant chunks before answering, so the answer
           can be based on your documents instead of memory alone.
         </p>
         <div class="welcome-journeys">
           <div class="welcome-journey document">
             <strong>Part 1 · The document's journey</strong>
-            <span>A document arrives, is split into chunks, embedded, and shelved in the vector cabinet.</span>
+            <span>A document arrives, is split into chunks, embedded, and stored in the vector database.</span>
           </div>
           <div class="welcome-journey question">
             <strong>Part 2 · The question's journey</strong>
-            <span>A question arrives, searches that same cabinet, ranks the matches, and becomes a cited answer.</span>
+            <span>A question arrives, searches that same database, ranks the matches, and becomes a cited answer.</span>
           </div>
         </div>
         <details class="welcome-note">
@@ -311,7 +312,7 @@
           </p>
         </details>
         <ul class="welcome-points">
-          <li>Follow one document and one question through the 3D library</li>
+          <li>Follow one document and one question through the 3D pipeline</li>
           <li>Change the example and see the result</li>
           <li>Check your understanding at your own pace</li>
         </ul>

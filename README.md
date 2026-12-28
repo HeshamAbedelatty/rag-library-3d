@@ -1,6 +1,6 @@
-# Smart Library 3D
+# RAG Pipeline 3D
 
-A standalone, English LTR, beginner-friendly interactive 3D walkthrough that explains **Retrieval-Augmented Generation (RAG)** using a warm "Smart Library & Research Desk" metaphor — with no black box. The demo is fully illustrative: it does not connect to a live model, embedding API, or vector database.
+A standalone, English LTR, beginner-friendly interactive 3D walkthrough that explains **Retrieval-Augmented Generation (RAG)** using a warm "RAG Pipeline & Research Desk" metaphor — with no black box. The demo is fully illustrative: it does not connect to a live model, embedding API, or vector database.
 
 ## What it teaches
 
@@ -14,10 +14,10 @@ The app follows **one document through the whole RAG pipeline** and then **one q
 - **Part 2 — The question's journey (Reading Room, "Every Time You Ask")**
   5. **The question arrives** — hybrid vs. dense-only search and embedding-model mismatch.
   6. **Searching the catalog** — metadata filters, top-k trade-offs.
-  7. **Ranking the tray** — top-3 focused results vs. top-6 clutter.
+  7. **Ranking the table** — top-3 focused results vs. top-6 clutter.
   8. **Writing the cited answer** — grounded generation with `[1]`/`[2]` citations, plus abstention when the corpus can't answer.
 
-Each stop shows an **In → What Happens → Out** flow strip and its real RAG terms, and drives the 3D scene: a single visible actor (document, chunks, question, or answer) moves between stations while the rest of the library stays put.
+Each stop shows an **In → What Happens → Out** flow strip and its real RAG terms, and drives the 3D scene: a single visible actor (document, chunks, question, or answer) moves between stations while the rest of the pipeline stays put.
 
 ## Running examples
 
@@ -33,7 +33,7 @@ Every control changes the displayed pipeline outcome — not just the 3D decorat
 
 ## Features
 
-- **Guided walkthrough** — chapter navigation, per-step micro-toggles, clickable step bar, restart, and whole-library overview camera.
+- **Guided walkthrough** — chapter navigation, per-step micro-toggles, clickable step bar, restart, and whole-pipeline overview camera.
 - **Story / Details tabs** — simple narrative plus optional real RAG terms, pros/cons trade-offs, watch-outs, and a quick-check question per stop.
 - **Plain-English glossary** — every term is defined inline in the Details tab.
 - **Failure explorer** — "Why can it fail?" chips (bad card cut, wrong map/opposite words, missed or cluttered cards, outdated page) highlight the affected station in crimson and explain what went wrong.
@@ -45,7 +45,7 @@ Every control changes the displayed pipeline outcome — not just the 3D decorat
 ## Tech stack
 
 - **Vite 6 + TypeScript** — build and dev server (`base: './'`, output to `dist/`).
-- **Three.js 0.174** — the library diorama, stations, actors, and camera choreography.
+- **Three.js 0.174** — the pipeline diorama, stations, actors, and camera choreography.
 - **Vitest + happy-dom** — unit and DOM-level interaction tests (no real WebGL needed).
 - **Pure TS state store** (`src/state/walkthroughStore.ts`) — all walkthrough state is framework-free and unit-testable.
 
@@ -69,14 +69,14 @@ src/
 │   ├── journeyPlan.ts             # Step → camera/actor/station mapping
 │   ├── layout.ts                   # Station positions and room layout constants
 │   ├── components/
-│   │   ├── LibraryRoom.ts          # Floor, two wings, shelves, dividers
+│   │   ├── LibraryRoom.ts          # Floor, two wings, store, dividers
 │   │   └── LibraryProps.ts         # Reusable books, cards, ribbons, labels
 │   └── world/
 │       └── JourneyWorld.ts         # Builds and animates all stations/actors
 ├── ui/
 │   └── WalkthroughUI.ts     # Tabs, controls, popovers, failures, quiz, keyboard
 └── styles/
-    └── main.css             # Warm "Paper Library" theme, responsive layout
+    └── main.css             # Warm "Paper pipeline" theme, responsive layout
 tests/                       # Vitest suites (journey, store, UI, scenarios)
 .github/workflows/deploy.yml # GitHub Pages CI: test → build → deploy dist/
 ```

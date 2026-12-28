@@ -1,4 +1,4 @@
-import { STEP_QUIZZES } from '../data/libraryMeta';
+import { STEP_QUIZZES } from '../data/stationMeta';
 import { SCENARIOS } from '../data/scenarios';
 import {
   JOURNEY_CHAPTERS,

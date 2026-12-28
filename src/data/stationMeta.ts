@@ -28,12 +28,12 @@ export interface StageQuiz {
 export const STATION_CARDS: Record<StationId, StationCardMeta> = {
   intake: {
     title: 'Document Intake',
-    description: 'A raw file lands on the tray and is tagged with source metadata.',
+    description: 'A raw file arrives at intake and is tagged with source metadata.',
     stepId: 'doc-intake',
   },
   chunking: {
     title: 'Chunking Table',
-    description: 'The cutter splits the document into small overlapping chunk cards.',
+    description: 'The cutter splits the document into small overlapping chunks.',
     stepId: 'doc-chunks',
   },
   embedding: {
@@ -42,27 +42,27 @@ export const STATION_CARDS: Record<StationId, StationCardMeta> = {
     stepId: 'doc-embed',
   },
   cabinet: {
-    title: 'Vector Database Cabinet',
-    description: 'Vectors stored beside chunk text and metadata; shared by both journeys.',
+    title: 'Vector Database',
+    description: 'Vectors stored beside chunk text and metadata; shared by indexing and query.',
     stepId: 'doc-store',
   },
   question: {
-    title: 'Question Desk',
+    title: 'Question Intake',
     description: 'The user’s question arrives as a speech bubble, ready to embed.',
     stepId: 'q-arrive',
   },
   search: {
     title: 'Search Gateway',
-    description: 'The query vector searches the same cabinet the document was stored in.',
+    description: 'The query vector searches the same database the document was stored in.',
     stepId: 'q-search',
   },
   ranking: {
-    title: 'Ranking Tray',
-    description: 'Matched cards are reranked and only the top-k continue.',
+    title: 'Reranker',
+    description: 'Matched chunks are reranked and only the top-k continue.',
     stepId: 'q-rank',
   },
   writer: {
-    title: "Writer's Desk",
+    title: "Generator",
     description: 'A prompt of rules + question + chunks becomes a cited answer or abstention.',
     stepId: 'q-answer',
   },

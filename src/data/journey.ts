@@ -58,8 +58,8 @@ export interface JourneyChapter {
 
 const documentChapter: JourneyChapter = {
   id: 'document',
-  title: "Part 1 · The document's journey",
-  subtitle: 'Watch one document get cut up, embedded, and shelved in the library.',
+  title: "Part 1 · Indexing",
+  subtitle: 'Watch one document get chunked, embedded, and stored in the vector database.',
   steps: [
     {
       id: 'doc-intake',
@@ -68,10 +68,10 @@ const documentChapter: JourneyChapter = {
       stationId: 'intake',
       actor: 'document',
       title: 'A document arrives',
-      question: 'Where do the library’s pages come from?',
+      question: 'Where does the document come from?',
       summary:
-        'Everything starts with one raw file — a PDF, a doc, or a code file — dropped on the intake tray. The library stamps it with a label and source details so every later piece can be traced back to its origin.',
-      callout: 'A labelled document card lands on the intake tray, ready to be processed.',
+        'Everything starts with one raw file — a PDF, a doc, or a code file — sent to the intake station. It is tagged with a label and source details so every later piece can be traced back to its origin.',
+      callout: 'A labelled document record lands at intake, ready to be processed.',
       flow: {
         input: 'Raw file (PDF, docs, code)',
         action: 'Tag it with source and section metadata',
@@ -95,8 +95,8 @@ const documentChapter: JourneyChapter = {
       title: 'Split into chunks',
       question: 'How do we turn long documents into searchable pieces?',
       summary:
-        'The cutter splits each document into small chunks — often about 256–512 tokens — with a little overlap. Every card keeps its source, section, and page details so it can be traced back later.',
-      callout: 'The page is cut into small overlapping cards that each keep their source details.',
+        'The cutter splits each document into small chunks — often about 256–512 tokens — with a little overlap. Every chunk keeps its source, section, and page details so it can be traced back later.',
+      callout: 'The page is cut into small overlapping chunks that each keep their source details.',
       flow: {
         input: 'Raw documents (PDF, docs, code)',
         action: 'Split into overlapping chunks',
@@ -169,8 +169,8 @@ const documentChapter: JourneyChapter = {
       title: 'Store it in the database',
       question: 'Where do the vectors and original text live?',
       summary:
-        'The vector database cabinet stores each vector next to its original chunk text and metadata — one labelled drawer per record. An index such as HNSW makes nearest-neighbour search fast without checking every entry. This cabinet is the same one the question journey will search later.',
-      callout: 'Each card settles into the cabinet: vector, original text, and metadata together.',
+        'The vector database stores each vector next to its original chunk text and metadata — one searchable record per vector. An index such as HNSW makes nearest-neighbour search fast without checking every entry. This database is the same one the query journey will search later.',
+      callout: 'Each record settles into the database: vector, original text, and metadata together.',
       flow: {
         input: 'Vectors + source details',
         action: 'Index into a fast nearest-neighbour structure',
@@ -206,8 +206,8 @@ const documentChapter: JourneyChapter = {
 
 const questionChapter: JourneyChapter = {
   id: 'question',
-  title: "Part 2 · The question's journey",
-  subtitle: 'Now ask something — the same library cabinet answers.',
+  title: "Part 2 · Querying",
+  subtitle: 'Now ask something — the same database answers.',
   steps: [
     {
       id: 'q-arrive',
@@ -216,13 +216,13 @@ const questionChapter: JourneyChapter = {
       stationId: 'question',
       actor: 'question',
       title: 'A question arrives',
-      question: 'How does asking the library work?',
+      question: 'How does a question get answered?',
       summary:
-        'A question is just another piece of text. It lands on the question desk as a speech bubble — and, crucially, it will be embedded with the same model that embedded the stored chunks, so their vectors can be compared.',
-      callout: 'The question bubble arrives at the desk, ready to become a query vector.',
+        'A question is just another piece of text. It lands at the question station as a speech bubble — and, crucially, it will be embedded with the same model that embedded the stored chunks, so their vectors can be compared.',
+      callout: 'The question bubble arrives at intake, ready to become a query vector.',
       flow: {
         input: 'User question',
-        action: 'Wrap it as a speech bubble on the desk',
+        action: 'Wrap it as a speech bubble',
         output: 'A pending query',
       },
       toggleGroups: [],
@@ -239,11 +239,11 @@ const questionChapter: JourneyChapter = {
       index: 1,
       stationId: 'search',
       actor: 'question',
-      title: 'Search the library',
+      title: 'Search the database',
       question: 'How does the question find the right chunks?',
       summary:
-        'The question bubble travels to the search gateway and becomes a query vector — using the same embedding model as the stored chunks. The query enters the very same cabinet from Part 1, and matching chunk cards slide out. Hybrid search blends meaning and keyword match; filters keep it inside the right collection.',
-      callout: 'The query vector enters the shared cabinet and matching chunk cards slide out.',
+        'The question bubble travels to the search gateway and becomes a query vector — using the same embedding model as the stored chunks. The query enters the very same database from Part 1, and matching chunks slide out. Hybrid search blends meaning and keyword match; filters keep it inside the right collection.',
+      callout: 'The query vector enters the shared database and matching chunks slide out.',
       flow: {
         input: 'Question + filters',
         action: 'Embed → hybrid search → rerank',
@@ -289,8 +289,8 @@ const questionChapter: JourneyChapter = {
       title: 'Rank the matches',
       question: 'Which chunks deserve a spot in the prompt?',
       summary:
-        'Retrieval returns candidates, not answers. The matched cards land in the sorting tray, get reranked, and only the top-k continue toward the writer — enough context without drowning the prompt in noise.',
-      callout: 'Matched cards land in the sorting tray; only the top-k earn a rank badge.',
+        'Retrieval returns candidates, not answers. The matched chunks are reranked, and only the top-k continue toward the generator — enough context without drowning the prompt in noise.',
+      callout: 'Matched chunks are reranked; only the top-k continue as focused context.',
       flow: {
         input: 'Candidate chunks',
         action: 'Rerank and keep the top-k',
@@ -316,7 +316,7 @@ const questionChapter: JourneyChapter = {
       ],
       terms: ['Top-K & reranking', 'Precision & recall'],
       tradeoffs: {
-        pros: ['A small k keeps prompts fast and focused', 'Reranking surfaces the truly relevant card'],
+        pros: ['A small k keeps prompts fast and focused', 'Reranking surfaces the truly relevant chunk'],
         cons: ['Too small a k misses supporting detail', 'Too large a k adds noise and cost'],
       },
       watchout: 'Too many noisy chunks can push the right answer out of the model’s attention.',
@@ -330,8 +330,8 @@ const questionChapter: JourneyChapter = {
       title: 'Write the answer',
       question: 'How is an answer produced — and when should it refuse?',
       summary:
-        'The writer’s desk assembles a prompt: instructions, the user’s question, and the ranked chunks. It should base every claim on that context and cite its sources — or abstain when the context is not enough, or warn when the index is stale.',
-      callout: 'The writer assembles a cited answer sheet — or an honest abstention.',
+        'The generator assembles a prompt: instructions, the user’s question, and the ranked chunks. It should base every claim on that context and cite its sources — or abstain when the context is not enough, or warn when the index is stale.',
+      callout: 'The generator produces a cited answer — or an honest abstention.',
       flow: {
         input: 'Prompt (rules + question + chunks)',
         action: 'Grounded generation',

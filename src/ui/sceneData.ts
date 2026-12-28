@@ -170,7 +170,7 @@ function renderSearchOut(
 ): void {
   const searchSel = selections['q-search'] ?? [];
   const mode = getSearchMode(searchSel);
-  const pool = candidatePool(scenario, searchSel);
+  const pool = candidatePool(scenario, searchSel, selections['q-answer'] ?? []);
   out.append(
     row(`query vec ≈ [${queryVectorNumbers(scenario).join(', ')}]`, 'same model · illustrative')
   );
@@ -204,9 +204,10 @@ function renderRankOut(
 ): void {
   const searchSel = selections['q-search'] ?? [];
   const rankSel = selections['q-rank'] ?? [];
+  const answerSel = selections['q-answer'] ?? [];
   const k = getRankK(rankSel);
-  const pool = candidatePool(scenario, searchSel);
-  const { cards, aligned } = getRetrievedCards(scenario, searchSel, rankSel);
+  const pool = candidatePool(scenario, searchSel, answerSel);
+  const { cards, aligned } = getRetrievedCards(scenario, searchSel, rankSel, answerSel);
   const rerankById = new Map(pool.map((entry) => [entry.chunk.id, entry.rerank]));
   const keptIds = new Set(cards.map((card) => card.id));
 
@@ -219,7 +220,7 @@ function renderRankOut(
 
   out.append(subhead(`after rerank · top-k = ${k}`));
   if (cards.length === 0) {
-    out.append(empty('Nothing cleared the bar — the tray stays empty.'));
+    out.append(empty('Nothing cleared the bar — nothing is kept.'));
   } else {
     // Kept chunks in rerank order, each marked relevant or noise.
     const ranked = [...cards].sort(
@@ -256,13 +257,14 @@ function renderAnswerIn(
   const { cards } = getRetrievedCards(
     scenario,
     selections['q-search'] ?? [],
-    selections['q-rank'] ?? []
+    selections['q-rank'] ?? [],
+    selections['q-answer'] ?? []
   );
   out.append(subhead('context · top-k'));
   if (cards.length === 0) {
     out.append(empty('no chunks — the model has nothing to ground on'));
   } else {
-    // Same kept chunks as the 3D tray; only relevant ones are citable.
+    // Same kept chunks as the 3D scene; only relevant ones are citable.
     cards.forEach((card, i) => {
       out.append(
         row(
@@ -282,7 +284,20 @@ function renderAnswerOut(
 ): void {
   const stepSelections = selections[stepId] ?? [];
   const outcome = getScenarioOutcome(scenario, stepId, stepSelections);
-  out.append(row(outcome.answer, outcome.tone === 'good' ? 'grounded · cited' : outcome.tone));
+  const step = getStepById(stepId);
+  const group = step?.toggleGroups[0];
+  const optId = group?.options[stepSelections[0] ?? group.defaultIndex]?.id;
+  const label =
+    optId === 'missing'
+      ? 'abstained — no supporting chunks'
+      : optId === 'outdated'
+        ? 'outdated index — stale answer'
+        : outcome.tone === 'good'
+          ? 'grounded · cited'
+          : scenario.answerable
+            ? 'unreliable result'
+            : 'abstained — nothing relevant found';
+  out.append(row(outcome.answer, label));
 }
 
 /**

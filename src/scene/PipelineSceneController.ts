@@ -6,7 +6,7 @@ import { JourneyWorld } from './world/JourneyWorld';
 import { planStep } from './journeyPlan';
 import { getStepById } from '../data/journey';
 import type { ChapterId } from '../data/journey';
-import { STATION_CARDS } from '../data/libraryMeta';
+import { STATION_CARDS } from '../data/stationMeta';
 import { OVERVIEW_CAMERA, chapterTint } from './layout';
 import type { Vec3 } from './layout';
 import type {
@@ -26,7 +26,7 @@ interface CameraTween {
   dur: number;
 }
 
-export class LibrarySceneController implements WalkthroughScene {
+export class PipelineSceneController implements WalkthroughScene {
   private renderer: THREE.WebGLRenderer | null = null;
   private css2dRenderer: CSS2DRenderer | null = null;
   private scene: THREE.Scene | null = null;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FAILURE_CHIPS, STATION_CARDS, STEP_QUIZZES } from '../src/data/libraryMeta';
+import { FAILURE_CHIPS, STATION_CARDS, STEP_QUIZZES } from '../src/data/stationMeta';
 import { GLOSSARY } from '../src/data/glossary';
 import { SCENARIOS } from '../src/data/scenarios';
 import {

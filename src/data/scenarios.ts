@@ -1,6 +1,6 @@
 export interface ScenarioChunk {
   id: string;
-  /** Short label printed on the 3D chunk card, e.g. '§Rate Limits'. */
+  /** Short label printed on the 3D chunk, e.g. '§Rate Limits'. */
   label: string;
   /** One-line summary of what the chunk contains. */
   blurb: string;
@@ -22,7 +22,7 @@ export interface Scenario {
   question: string;
   /** Label shown on the 3D document token at intake. */
   documentLabel: string;
-  /** The small set of chunk cards this scenario's document splits into. */
+  /** The small set of chunks this scenario's document splits into. */
   chunks: ScenarioChunk[];
   /** The grounded answer when the corpus supports one, otherwise an abstention. */
   answer: string;
@@ -151,11 +151,11 @@ export const SCENARIOS: Scenario[] = [
       'doc-embed':
         'Dense embeddings put “OAuth token” near “bearer token” and “access token”.',
       'doc-store':
-        'Each chunk payload keeps its section header, so §Tokens stays attached to its card.',
+        'Each chunk payload keeps its section header, so §Tokens stays attached to its chunk.',
       'q-arrive':
         '“OAuth token” is embedded with the same model, landing near “bearer token” chunks.',
       'q-search':
-        'The query vector pulls the §Tokens chunk out of the shared cabinet.',
+        'The query vector pulls the §Tokens chunk out of the shared database.',
       'q-rank':
         'Top-k retrieval puts the token endpoint chunk above generic auth pages.',
       'q-answer':
@@ -211,7 +211,7 @@ export const SCENARIOS: Scenario[] = [
       'doc-intake':
         'A model guessing from memory might invent a plausible retry count.',
       'doc-chunks':
-        'No chunk in the corpus mentions webhook retry policies — the cards simply do not exist.',
+        'No chunk in the corpus mentions webhook retry policies — the chunks simply do not exist.',
       'doc-embed':
         'The question’s embedding will land in an empty region — no chunk is close in meaning.',
       'doc-store':
@@ -219,9 +219,9 @@ export const SCENARIOS: Scenario[] = [
       'q-arrive':
         'The retry question is embedded like any other — but its vector has no neighbours.',
       'q-search':
-        'The cabinet returns nearest neighbours, yet every one falls below the relevance threshold.',
+        'The database returns nearest neighbours, yet every one falls below the relevance threshold.',
       'q-rank':
-        'After low-relevance hits are filtered out, the sorting tray stays empty — on purpose.',
+        'After low-relevance hits are filtered out, no chunks are kept — on purpose.',
       'q-answer':
         'The grounding rule makes the model abstain instead of inventing a retry count.',
     },

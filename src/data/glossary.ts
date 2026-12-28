@@ -36,7 +36,7 @@ export const GLOSSARY: Record<string, string> = {
   Abstention:
     'Saying the answer is not available in the provided sources instead of guessing.',
   Ingestion:
-    'The step where raw files enter the library pipeline and get tagged before chunking.',
+    'The step where raw files enter the RAG pipeline and get tagged before chunking.',
   'Source metadata':
     'Labels such as file name, section, page, or date attached to a document and inherited by its chunks.',
   'Natural-language query':
