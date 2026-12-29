@@ -1381,22 +1381,43 @@ button:disabled {
   .brand h1 { font-size: 1rem; }
   .brand p { font-size: 0.75rem; }
 
+  /* No fixed height on mobile: the page scrolls vertically. The 3D stage
+     gets its own height below; the dock and data panel size to content. */
   .scene-viewport {
     order: 1;
-    height: 48vh;
-    height: 48svh;
-    min-height: 360px;
-    max-height: 520px;
+    min-height: 0;
     border-bottom: 1px solid #e3d7c3;
   }
 
-  .workspace:not(.panel-open) .scene-viewport {
-    height: calc(100vh - 84px);
-    height: calc(100svh - 84px);
-    min-height: 500px;
-    max-height: none;
-    border-bottom: 0;
+  .scene-stage {
+    flex: 0 0 auto;
+    height: 45svh;
+    min-height: 280px;
   }
+
+  /* Compact chrome: smaller transport buttons and choice chips. */
+  .scene-toolbar button {
+    min-height: 2.1rem;
+    padding: 0.3rem 0.55rem;
+    font-size: 0.74rem;
+  }
+  .scene-choices .toggle-group button {
+    min-height: 2.05rem;
+    padding: 0.25rem 0.55rem;
+    font-size: 0.72rem;
+  }
+
+  /* Mobile stacking order inside the dock: example selector, stop title,
+     choices + effect line (vector picks ride with the choices). */
+  .scene-scenario { order: 1; }
+  .scene-subtitle { order: 2; }
+  .scene-choices { order: 3; }
+  .scene-choice-effect { order: 4; }
+  .vector-picks { order: 5; }
+  .vector-pick-detail { order: 6; }
+
+  /* Data panel: single column, In then Out. */
+  .scene-data-cols { grid-template-columns: 1fr; }
 
   .walkthrough-panel {
     order: 2;
@@ -1416,7 +1437,7 @@ button:disabled {
   }
 
   .scene-hint { display: none; }
-  .scene-bottom { padding: 0.5rem 0.65rem 0.65rem; }
+  .scene-bottom { padding: 0.45rem 0.65rem 0.55rem; }
   .scene-subtitle strong { font-size: 0.92rem; }
   .scene-subtitle .subtitle-callout { font-size: 0.74rem; }
   .webgl-error { top: 4.05rem; left: 0.65rem; right: 0.65rem; }
@@ -1434,7 +1455,7 @@ button:disabled {
   .flow-node strong { font-size: 0.72rem; }
 
   .scene-subtitle { padding: 0.45rem 0.65rem 0.55rem; }
-  .scene-choices .toggle-group button { font-size: 0.72rem; min-height: 2.3rem; }
+  .scene-choices .toggle-group button { font-size: 0.72rem; min-height: 2.05rem; }
   .scene-choice-effect { font-size: 0.72rem; }
 
   .stage-actions button { padding-left: 0.62rem; padding-right: 0.62rem; }
