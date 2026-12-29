@@ -226,6 +226,63 @@ describe('chunking-stop animation', () => {
     expect(fadedLabel()).toBe('');
   });
 
+  it('makes the VECTOR DB body see-through at rerank and solid again elsewhere', () => {
+    const world = new JourneyWorld();
+    world.setScenario(0);
+    world.setSelections({});
+
+    const cabinet = world.stationsGroup.children.find(
+      (child) => child.userData.stationId === 'cabinet'
+    );
+    expect(cabinet).toBeTruthy();
+
+    interface CabinetMaterial {
+      material: THREE.Material & {
+        opacity: number;
+        transparent: boolean;
+        depthWrite: boolean;
+        version: number;
+      };
+      isRecordCard: boolean;
+    }
+    const entries: CabinetMaterial[] = [];
+    cabinet!.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        entries.push({
+          material: object.material as CabinetMaterial['material'],
+          isRecordCard: object.userData.cabinetRecordCard === true,
+        });
+      }
+    });
+    // Materials that start opaque must recompile (version bump) when the
+    // fade flips `transparent`, or the OPAQUE shader define keeps alpha at 1.
+    const opaque = entries.filter((e) => !e.material.transparent);
+    expect(opaque.length).toBeGreaterThan(0);
+    const versions = new Map(
+      opaque.map((e) => [e.material, e.material.version])
+    );
+
+    world.setStepVisual('q-rank', true);
+    for (const { material } of opaque) {
+      expect(material.transparent).toBe(true);
+      expect(material.opacity).toBeLessThan(0.5);
+      expect(material.depthWrite).toBe(false);
+      expect(material.version).toBeGreaterThan(versions.get(material)!);
+    }
+
+    // Still faded at the answer stop, solid again at a normal stop. Record
+    // cards keep `transparent` (applyVectorFocus owns it for relevance
+    // dimming) but regain full opacity and depth writes.
+    world.setStepVisual('q-answer', true);
+    expect(opaque[0].material.transparent).toBe(true);
+    world.setStepVisual('doc-store', true);
+    for (const { material, isRecordCard } of opaque) {
+      if (!isRecordCard) expect(material.transparent).toBe(false);
+      expect(material.depthWrite).toBe(true);
+      expect(material.opacity).toBeGreaterThan(0.5);
+    }
+  });
+
   it('snaps straight to the final layout under reduced motion', () => {
     const world = new JourneyWorld();
     world.setScenario(0);

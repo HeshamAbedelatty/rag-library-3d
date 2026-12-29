@@ -95,6 +95,8 @@ export class JourneyWorld {
   // record details live in the HTML data panel).
   private readonly cabinetRecords = new THREE.Group();
   private cabinetRecordEntries: { card: THREE.Mesh; relevant: boolean }[] = [];
+  /** 0.15 while the VECTOR DB is faded (embed/rerank/answer stops), else 1. */
+  private cabinetFade = 1;
   // Detail objects hidden while the Overview camera shows both routes.
   private readonly overviewDetails: THREE.Object3D[] = [];
   // Station descriptor labels: only the active station's is ever visible.
@@ -867,6 +869,9 @@ export class JourneyWorld {
       const point = this.vectorPoints.children[index] as THREE.Mesh | undefined;
       const material = point?.material as THREE.MeshStandardMaterial | undefined;
       if (!material) return;
+      // Flipping `transparent` changes the OPAQUE shader define — the program
+      // must be rebuilt or alpha stays forced to 1.
+      if (!material.transparent) material.needsUpdate = true;
       material.transparent = true;
       const active = !dimUnrelated || item.relevant;
       material.opacity = active ? 1 : 0.15;
@@ -887,8 +892,12 @@ export class JourneyWorld {
     // Stored record cards answer the same relevance question.
     for (const entry of this.cabinetRecordEntries) {
       const material = entry.card.material as THREE.MeshStandardMaterial;
+      if (!material.transparent) material.needsUpdate = true;
       material.transparent = true;
-      material.opacity = !dimUnrelated || entry.relevant ? 1 : 0.15;
+      // cabinetFade is applied here so record opacity has a single owner;
+      // setCabinetFade only manages transparency/depth for these cards.
+      material.opacity =
+        (!dimUnrelated || entry.relevant ? 1 : 0.15) * this.cabinetFade;
     }
     this.vectorLinksDimmed = dimUnrelated;
   }
@@ -958,6 +967,7 @@ export class JourneyWorld {
 
       const card = roundedBox(cardW, cardH, 0.08, index % 2 === 0 ? 0xfef3c7 : 0xfffdf7, 0.03);
       card.userData.relevant = item.relevant;
+      card.userData.cabinetRecordCard = true;
       group.add(card);
 
       // Vector glyph: three bars whose heights come from the illustrative
@@ -1132,14 +1142,17 @@ export class JourneyWorld {
     this.setEmbedContentVisible(stepId === 'doc-embed');
     if (embedStored) this.settleStoredVectors();
     // In the question chapter, unrelated vectors fade so the answerable
-    // chunk's point stands out (all fade when nothing can answer).
+    // chunk's point stands out (all fade when nothing can answer). The
+    // cabinet fade factor is set first so record opacity has one owner.
+    this.cabinetFade = ['doc-embed', 'q-rank', 'q-answer'].includes(stepId) ? 0.15 : 1;
     this.applyVectorFocus(embedStored && chapter === 'question');
 
     // The embedding stop looks past the DB at the vector-space platform,
     // and the rerank/answer stops keep it from blocking the query lane —
     // fade the cabinet so it doesn't fill the foreground. Runs after
-    // applyVectorFocus so the fade wins over per-record dimming.
-    this.setCabinetFade(['doc-embed', 'q-rank', 'q-answer'].includes(stepId) ? 0.15 : 1);
+    // applyVectorFocus so the fade wins over per-record dimming; the fade
+    // factor is shared so record opacity keeps a single owner.
+    this.setCabinetFade(this.cabinetFade);
 
     // A scenario swap while parked on the stop replays the embedding flight.
     if (stepId === 'doc-embed' && this.embedDirty) {
@@ -1185,28 +1198,47 @@ export class JourneyWorld {
         const material = object.material as THREE.Material & {
           opacity: number;
           transparent: boolean;
+          depthWrite: boolean;
         };
+        // Record-card opacity is owned by applyVectorFocus (relevance ×
+        // cabinetFade); the fade only manages their transparency/depth.
+        const ownsOpacity = object.userData.cabinetRecordCard !== true;
         if (opacity >= 1) {
           const restore = object.userData.fadeRestore as
-            | { opacity: number; transparent: boolean }
+            | { opacity?: number; transparent: boolean; depthWrite: boolean }
             | undefined;
           if (restore) {
-            material.opacity = restore.opacity;
+            // Toggling `transparent` changes the shader's OPAQUE define, so
+            // the program must be rebuilt or alpha stays forced to 1.
+            if (material.transparent !== restore.transparent) {
+              material.needsUpdate = true;
+            }
+            if (ownsOpacity && restore.opacity !== undefined) {
+              material.opacity = restore.opacity;
+            }
             material.transparent = restore.transparent;
+            material.depthWrite = restore.depthWrite;
             object.userData.fadeRestore = undefined;
           }
         } else {
           if (object.userData.fadeRestore === undefined) {
             object.userData.fadeRestore = {
-              opacity: material.opacity,
+              opacity: ownsOpacity ? material.opacity : undefined,
               transparent: material.transparent,
+              depthWrite: material.depthWrite,
             };
           }
-          const base = (
-            object.userData.fadeRestore as { opacity: number }
-          ).opacity;
+          if (!material.transparent) material.needsUpdate = true;
           material.transparent = true;
-          material.opacity = base * opacity;
+          // A faded cabinet must not write depth, or it still occludes the
+          // stations behind it and reads as a solid block.
+          material.depthWrite = false;
+          if (ownsOpacity) {
+            const base = (
+              object.userData.fadeRestore as { opacity: number }
+            ).opacity;
+            material.opacity = base * opacity;
+          }
         }
       } else if (object instanceof CSS2DObject) {
         object.element.style.opacity = opacity >= 1 ? '' : opacity.toString();
@@ -1875,7 +1907,10 @@ export class JourneyWorld {
     if (on) {
       this.cancelAnimations();
       // The embedding stop fades the cabinet; Overview must show it whole.
+      this.cabinetFade = 1;
       this.setCabinetFade(1);
+      // Record-card opacity is owned by applyVectorFocus — restore it too.
+      this.applyVectorFocus(false);
     }
     this.routesGroup.visible = on;
     // Overview shows only station names + routes: hide tokens, cards,
